@@ -1,5 +1,6 @@
 pub mod config;
 pub mod controller;
+mod h264;
 pub mod loop_upload;
 pub mod obs_ffi;
 pub mod output;

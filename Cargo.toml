@@ -6,7 +6,9 @@ publish = false
 license = "GPL-3.0-or-later"
 authors = ["WhyKnot"]
 description = "OBS Studio plugin for streaming directly to VRChat through VRCResolver"
+homepage = "https://vrcresolver.com"
 repository = "https://github.com/RealWhyKnot/VRCResolver-OBS"
+readme = "README.md"
 
 [lib]
 name = "vrcresolver_obs"
