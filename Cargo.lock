@@ -1233,7 +1233,6 @@ dependencies = [
  "futures-util",
  "parking_lot",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "tokio",

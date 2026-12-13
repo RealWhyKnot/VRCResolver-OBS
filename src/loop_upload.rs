@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::LoopPresetChoice;
-use crate::protocol::ensure_crypto;
 
 const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 const VRL1_MAGIC: &[u8; 4] = b"VRL1";
@@ -33,7 +32,7 @@ impl LoopUploadResponse {
                 .checked_div(8_000)
                 .unwrap_or(100),
         );
-        let tag = if self.cached { " (deduplicated)" } else { "" };
+        let tag = if self.cached { " (cached)" } else { "" };
         format!(
             "Ready{tag}: {}x{}, {:.1}s loop, {} kbps ({:.2} MB) - saves ~{}% vs 8 Mbps live video",
             self.width, self.height, secs, self.bitrate_kbps, mb, saved_pct
@@ -71,7 +70,6 @@ pub async fn upload_loop_bytes(
     ext: Option<&str>,
     preset: LoopPresetChoice,
 ) -> Result<LoopUploadResponse, String> {
-    ensure_crypto();
     if body.is_empty() {
         return Err("selected file is empty".to_owned());
     }
@@ -143,8 +141,12 @@ pub async fn upload_loop_file(
         .map(str::to_ascii_lowercase)
         .ok_or_else(|| "file must have an extension (.mp4, .webm, .gif, .png, .jpg)".to_owned())?;
     let bytes = tokio::task::spawn_blocking(move || {
-        let meta = std::fs::metadata(&path_owned)
-            .map_err(|err| format!("could not stat '{}': {err}", path_owned.display()))?;
+        let meta = std::fs::metadata(&path_owned).map_err(|err| {
+            format!(
+                "could not check the size of '{}': {err}",
+                path_owned.display()
+            )
+        })?;
         let max_u64 = u64::try_from(MAX_UPLOAD_BYTES).unwrap_or(u64::MAX);
         if meta.len() > max_u64 {
             return Err("loop file exceeds 50 MiB limit".to_owned());

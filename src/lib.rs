@@ -10,11 +10,8 @@ pub mod ui;
 mod ui_layout;
 
 use std::ffi::{c_char, c_int, c_void};
-use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::obs_ffi::{LOG_INFO, OBS_FRONTEND_EVENT_EXIT, OBS_MODULE_API_VER, ObsModule};
-
-static MODULE_PTR: AtomicPtr<ObsModule> = AtomicPtr::new(std::ptr::null_mut());
 
 unsafe extern "C" fn on_tools_menu_clicked(_private_data: *mut c_void) {
     ui::show_control_window();
@@ -28,9 +25,7 @@ unsafe extern "C" fn on_frontend_event(event: c_int, _private_data: *mut c_void)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn obs_module_set_pointer(module: *mut ObsModule) {
-    MODULE_PTR.store(module, Ordering::Release);
-}
+pub extern "C" fn obs_module_set_pointer(_module: *mut ObsModule) {}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn obs_module_ver() -> u32 {
@@ -44,12 +39,11 @@ pub extern "C" fn obs_module_name() -> *const c_char {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn obs_module_description() -> *const c_char {
-    c"Client-side MPEG-TS / VRS1 live streaming relay for VRCResolver with bandwidth-aware bitrate negotiation.".as_ptr()
+    c"Stream from OBS Studio to VRChat through VRCResolver.".as_ptr()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn obs_module_load() -> bool {
-    protocol::ensure_crypto();
     let Some(obs) = obs_ffi::api() else {
         return false;
     };

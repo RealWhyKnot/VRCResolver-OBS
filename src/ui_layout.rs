@@ -38,7 +38,7 @@ pub const ID_PATREON_BTN: i32 = 119;
 pub const ID_DISCLAIMER_TEXT: i32 = 120;
 
 pub const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
-pub const USAGE_DISCLAIMER: &str = "This plugin runs through VRCResolver, which is built for VRChat. Using it outside of VRChat is a gray area, so please reach out first (contact@whyknot.dev). When bandwidth spikes and cuts are needed, heavy usage or non-VRChat abuse is the first thing we revoke (only on affected services). If you support the project on Patreon and message me, I'm much more willing to grant exceptions for specific uses since you're helping pay the server bills.";
+pub const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
 
 pub fn open_external_url(hwnd: HWND, url: &str) {
     let verb = wide("open");
@@ -251,9 +251,9 @@ pub fn populate_controls(
         0,
         [140, 46, 374, 150],
         &[
-            "Video + Audio (H.264 + AAC, 1,000 - 20,000 kbps)",
-            "Looping Video + Live Audio (Upload visual once, audio only)",
-            "Audio Only (AAC + tiny black frame, 96 - 320 kbps)",
+            "Video + Audio (H.264 + AAC, 1,000 to 20,000 kbps)",
+            "Looping Video + Live Audio",
+            "Audio Only (AAC, 96 to 320 kbps)",
         ],
         mode_sel,
     );
@@ -285,7 +285,7 @@ pub fn populate_controls(
     );
     ui.button(
         ID_LOOP_BROWSE_BTN,
-        "Browse...",
+        "Browse…",
         BS_PUSHBUTTON,
         [436, 114, 78, 24],
     );
@@ -301,9 +301,9 @@ pub fn populate_controls(
         0,
         [140, 146, 246, 120],
         &[
-            "Compact 720p ~900 kbps (Best Savings)",
+            "Compact 720p (~900 kbps)",
             "Balanced 1080p ~1.8 Mbps",
-            "Static Poster ~150 kbps (Still Frame)",
+            "Static Poster (~150 kbps)",
         ],
         preset_sel,
     );
@@ -317,7 +317,7 @@ pub fn populate_controls(
     let loop_hint = if !cfg.loop_summary.is_empty() {
         cfg.loop_summary.as_str()
     } else {
-        "Pick an MP4/WebM/GIF loop or PNG/JPG flyer, then click Upload Visual."
+        "Choose a video or image up to 50 MiB."
     };
     ui.edit(
         ID_LOOP_STATUS_TEXT,
@@ -351,7 +351,7 @@ pub fn populate_controls(
     let chk = ui.child(
         0,
         "BUTTON",
-        "Auto-adjust bitrate live when server load or viewers change",
+        "Adjust bitrate automatically",
         WS_TABSTOP | bits(BS_AUTOCHECKBOX),
         [16, 244, 345, 24],
         Some(ID_AUTO_STEP_CHECK),
@@ -362,15 +362,15 @@ pub fn populate_controls(
     }
     ui.button(
         ID_CHECK_ROOM_BTN,
-        "Check Server Room",
+        "Check Capacity",
         BS_PUSHBUTTON,
         [374, 242, 140, 26],
     );
 
-    ui.label("Server Headroom:", [16, 276, 200, 20]);
+    ui.label("Server Capacity:", [16, 276, 200, 20]);
     ui.edit(
         ID_QUOTE_TEXT,
-        "Click 'Check Server Room' to query live bandwidth and load headroom.",
+        "Checking available bandwidth…",
         bits(ES_MULTILINE) | bits(ES_READONLY) | WS_BORDER,
         [16, 296, 498, 56],
     );
@@ -404,7 +404,7 @@ pub fn populate_controls(
         [16, 488, 498, 66],
     );
 
-    ui.label("VRChat Fair Use & Support:", [16, 566, 200, 20]);
+    ui.label("VRChat fair use", [16, 566, 200, 20]);
     ui.button(
         ID_PATREON_BTN,
         "Support on Patreon",

@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString, c_char, c_double, c_float, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
 use std::sync::OnceLock;
 
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
@@ -10,12 +10,10 @@ pub const OBS_OUTPUT_AUDIO: u32 = 1 << 1;
 pub const OBS_OUTPUT_AV: u32 = OBS_OUTPUT_VIDEO | OBS_OUTPUT_AUDIO;
 pub const OBS_OUTPUT_ENCODED: u32 = 1 << 2;
 
-pub const OBS_OUTPUT_SUCCESS: c_int = 0;
 pub const OBS_OUTPUT_CONNECT_FAILED: c_int = -2;
 pub const OBS_OUTPUT_DISCONNECTED: c_int = -5;
 
 pub const OBS_ENCODER_CAP_DEPRECATED: u32 = 1 << 0;
-pub const OBS_ENCODER_CAP_DYN_BITRATE: u32 = 1 << 2;
 pub const OBS_ENCODER_CAP_INTERNAL: u32 = 1 << 3;
 
 pub const OBS_FRONTEND_EVENT_EXIT: c_int = 17;
@@ -188,7 +186,6 @@ pub struct ObsApi {
     pub get_video: unsafe extern "C" fn() -> *mut VideoT,
     pub get_audio: unsafe extern "C" fn() -> *mut AudioT,
     pub audio_output_get_channels: unsafe extern "C" fn(audio: *const AudioT) -> usize,
-    pub audio_output_get_sample_rate: unsafe extern "C" fn(audio: *const AudioT) -> u32,
     pub blog: Option<unsafe extern "C" fn(log_level: c_int, format: *const c_char, ...)>,
     pub frontend_add_tools_menu_item:
         Option<unsafe extern "C" fn(name: *const c_char, cb: FrontendCb, priv_data: *mut c_void)>,
@@ -197,7 +194,6 @@ pub struct ObsApi {
     pub frontend_remove_event_callback:
         Option<unsafe extern "C" fn(cb: FrontendEventCb, priv_data: *mut c_void)>,
     pub frontend_get_main_window_handle: Option<unsafe extern "C" fn() -> *mut c_void>,
-    pub _pad_double: c_double,
 }
 
 // SAFETY: Resolved function pointers inside loaded OBS DLLs remain valid for the process lifetime.
@@ -274,7 +270,6 @@ fn init_api() -> Option<ObsApi> {
             get_video: load_sym(obs, b"obs_get_video\0")?,
             get_audio: load_sym(obs, b"obs_get_audio\0")?,
             audio_output_get_channels: load_sym(obs, b"audio_output_get_channels\0")?,
-            audio_output_get_sample_rate: load_sym(obs, b"audio_output_get_sample_rate\0")?,
             blog: load_sym(obs, b"blog\0"),
             frontend_add_tools_menu_item: if frontend.is_null() {
                 None
@@ -296,7 +291,6 @@ fn init_api() -> Option<ObsApi> {
             } else {
                 load_sym(frontend, b"obs_frontend_get_main_window_handle\0")
             },
-            _pad_double: 0.0,
         })
     }
 }

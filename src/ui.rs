@@ -199,7 +199,7 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
 fn trigger_quote_fetch(hwnd: HWND) {
     let cfg = read_form_config(hwnd);
     save_config(&cfg);
-    set_ctrl_text(hwnd, ID_QUOTE_TEXT, "Checking server bandwidth headroom");
+    set_ctrl_text(hwnd, ID_QUOTE_TEXT, "Checking available bandwidth…");
     let loop_id = (cfg.mode == StreamModeChoice::LoopVideo && !cfg.loop_id.is_empty())
         .then(|| cfg.loop_id.clone());
     runtime().spawn(async move {
@@ -212,7 +212,7 @@ fn trigger_quote_fetch(hwnd: HWND) {
         .await
         {
             Ok(quote) => quote.summary_text(),
-            Err(err) => format!("Quote check failed: {err}"),
+            Err(err) => format!("Couldn’t check capacity: {err}"),
         };
         *ui_globals().pending_quote.lock() = Some(text);
     });
@@ -328,7 +328,7 @@ fn refresh_status(hwnd: HWND) {
     } else if !status.note.is_empty() {
         status.note
     } else {
-        "Ready. Click 'Check Server Room' or 'Start VRCResolver Stream'.".to_owned()
+        "Ready.".to_owned()
     };
 
     let mut last_summary = ui_globals().last_status_shown.lock();
@@ -366,18 +366,12 @@ unsafe extern "system" fn wnd_proc(
                 ID_LOOP_BROWSE_BTN => {
                     if let Some(path) = browse_loop_file(hwnd) {
                         set_ctrl_text(hwnd, ID_LOOP_PATH_EDIT, &path);
-                        reset_loop_state(
-                            hwnd,
-                            "File selected. Click 'Upload Visual' to prepare loop.",
-                        );
+                        reset_loop_state(hwnd, "Click Upload Visual to use this file.");
                     }
                 }
                 ID_LOOP_PRESET_COMBO if code == CBN_SELCHANGE => {
                     if !ui_globals().loop_state.lock().loop_id.is_empty() {
-                        reset_loop_state(
-                            hwnd,
-                            "Quality changed. Click 'Upload Visual' to re-encode.",
-                        );
+                        reset_loop_state(hwnd, "Click Upload Visual to apply the new quality.");
                     }
                 }
                 ID_LOOP_UPLOAD_BTN => trigger_loop_upload(hwnd),

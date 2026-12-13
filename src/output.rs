@@ -225,7 +225,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         status.mode = state.config.mode;
         status.requested_kbps = state.config.requested_kbps;
         status.last_error.clear();
-        status.note = "Requesting bandwidth from server...".to_owned();
+        status.note = "Checking available bandwidth…".to_owned();
     }
 
     *state.output_ref.lock() = Some(state.output as usize);
@@ -346,10 +346,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
     save_live_url(&negotiated.public_url);
     obs_ffi::log_msg(
         LOG_INFO,
-        &format!(
-            "live started: {} (granted={} kbps, clamped={})",
-            negotiated.public_url, negotiated.granted_kbps, negotiated.clamped
-        ),
+        &format!("stream started at {} kbps", negotiated.granted_kbps),
     );
 
     {
@@ -369,7 +366,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         status.last_error.clear();
         status.note = if negotiated.clamped {
             format!(
-                "Live (clamped to {} kbps by server){}",
+                "Live (limited to {} kbps){}",
                 negotiated.granted_kbps,
                 if copied { " - URL copied" } else { "" }
             )

@@ -22,17 +22,14 @@ const SUBPROTOCOL: &str = "vrcresolver-v5";
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
-pub fn ensure_crypto() {}
-
 pub fn runtime() -> &'static Runtime {
-    ensure_crypto();
     RUNTIME.get_or_init(|| {
         Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .thread_name("vrcr-obs-io")
             .build()
-            .expect("tokio multi-thread runtime initializes cleanly")
+            .expect("failed to start streaming runtime")
     })
 }
 
@@ -210,7 +207,6 @@ pub async fn fetch_quote(
     expected_viewers: u32,
     loop_id: Option<&str>,
 ) -> Result<QuoteResponse, String> {
-    ensure_crypto();
     let base = server_url.trim().trim_end_matches('/');
     let mut endpoint = format!(
         "{base}/api/stream/quote?mode={}&viewers={}",
@@ -265,7 +261,6 @@ async fn open_mesh_socket(
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     String,
 > {
-    ensure_crypto();
     let mut request = ws_url
         .into_client_request()
         .map_err(|err| format!("invalid WS request: {err}"))?;
@@ -301,10 +296,10 @@ fn format_start_error(value: &Value) -> String {
             format!("Bitrate request denied: server currently allows up to {suggested} kbps.")
         }
         "bandwidth_tight" => {
-            "Server bandwidth is tight right now. Try Audio Only or lower bitrate.".to_owned()
+            "Server bandwidth is tight right now. Try Audio Only or a lower bitrate.".to_owned()
         }
         "memory_tight" => "Server memory is tight right now. Try again shortly.".to_owned(),
-        "node_full" => "All live stream slots on this node are currently in use.".to_owned(),
+        "node_full" => "All stream slots are in use. Try again later.".to_owned(),
         "loop_not_found" => {
             "Uploaded loop visual expired or not found. Click 'Upload Visual' again.".to_owned()
         }
