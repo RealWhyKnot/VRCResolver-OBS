@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.gitattributes'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.gitattributes'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    permissions:
+      contents: read
+    uses: RealWhyKnot/workflows/.github/workflows/repo-checks.yml@v1
+
+  build:
+    name: Build and verify (win-x64)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: RealWhyKnot/workflows/setup-rust@v1
+        with:
+          toolchain: '1.100.0'
+          components: rustfmt, clippy
+          cache-key: cargo-ci
+
+      - name: Format and lint
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw "cargo fmt failed ($LASTEXITCODE)" }
+          cargo clippy --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw "cargo clippy failed ($LASTEXITCODE)" }
+
+      - name: Build release DLL
+        shell: pwsh
+        run: |
+          $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $homeDir '.cargo' }
+          $workspace = (Get-Location).Path
+          $env:RUSTFLAGS = @(
+            "--remap-path-prefix=$workspace=vrcresolver-obs"
+            "--remap-path-prefix=$cargoHome=cargo"
+            "--remap-path-prefix=$homeDir=rust"
+          ) -join ' '
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
+
+          $dll = (Resolve-Path -LiteralPath 'target/release/vrcresolver_obs.dll').Path
+          $text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($dll))
+          foreach ($needle in @($workspace, $homeDir, 'C:\Users\')) {
+            if ($needle -and $text.IndexOf($needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+              throw "Release DLL leaked local path fragment: $needle"
+            }
+          }
+
+      - name: Install NSIS
+        uses: RealWhyKnot/workflows/setup-nsis@v1
+        with:
+          version: '3.12'
+
+      - name: Build and verify installer
+        shell: pwsh
+        run: |
+          $payload = 'dist/payload'
+          $binDir = Join-Path $payload 'bin/64bit'
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          Copy-Item 'target/release/vrcresolver_obs.dll' (Join-Path $binDir 'vrcresolver-obs.dll')
+          Copy-Item 'LICENSE', 'README.md' $payload
+
+          $setup = 'dist/vrcresolver-obs-0.0.0.0-CI-win-x64-setup.exe'
+          ./installer/build.ps1 -Payload $payload -Version '0.0.0.0-CI' -OutFile $setup
+
+          $dest = Join-Path ([IO.Path]::GetTempPath()) ("vrcresolver-obs-ci-" + [Guid]::NewGuid().ToString('N'))
+          $arp = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRCResolverOBS'
+          try {
+            $proc = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$dest" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Silent install exited $($proc.ExitCode)" }
+
+            $installedDll = Join-Path $dest 'bin\64bit\vrcresolver-obs.dll'
+            foreach ($path in @($installedDll, (Join-Path $dest 'LICENSE'), (Join-Path $dest 'README.md'), (Join-Path $dest 'Uninstall.exe'))) {
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing installed file: $path" }
+            }
+            $srcHash = (Get-FileHash -LiteralPath (Join-Path $binDir 'vrcresolver-obs.dll') -Algorithm SHA256).Hash
+            $dstHash = (Get-FileHash -LiteralPath $installedDll -Algorithm SHA256).Hash
+            if ($srcHash -ne $dstHash) { throw "Installed DLL hash mismatch" }
+
+            $props = Get-ItemProperty -LiteralPath $arp
+            if ($props.DisplayName -ne 'VRCResolver for OBS') { throw "Unexpected DisplayName: $($props.DisplayName)" }
+            if ($props.DisplayVersion -ne '0.0.0.0-CI') { throw "Unexpected DisplayVersion: $($props.DisplayVersion)" }
+            if ($props.InstallLocation -ne $dest) { throw "Unexpected InstallLocation: $($props.InstallLocation)" }
+
+            $uninst = Start-Process -FilePath (Join-Path $dest 'Uninstall.exe') -ArgumentList '/S', "_?=$dest" -Wait -PassThru
+            if ($uninst.ExitCode -ne 0) { throw "Silent uninstall exited $($uninst.ExitCode)" }
+            if (Test-Path -LiteralPath $arp) { throw "Uninstall registry key was not removed" }
+            if (Test-Path -LiteralPath $installedDll) { throw "Plugin DLL was not removed" }
+          } finally {
+            if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+          }
