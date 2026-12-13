@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">VRCResolver for OBS</title>
+  <desc id="desc">A black cat in headphones mixes a set beneath a neon OBS sign overlooking the city at night.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#453c73"/>
+      <stop offset=".58" stop-color="#bd5a88"/>
+      <stop offset="1" stop-color="#ffbe86"/>
+    </linearGradient>
+    <linearGradient id="dusk">
+      <stop stop-color="#1c182c"/>
+      <stop offset=".52" stop-color="#2c213d" stop-opacity=".96"/>
+      <stop offset=".8" stop-color="#281832" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#a65168"/>
+      <stop offset="1" stop-color="#572c50"/>
+    </linearGradient>
+    <pattern id="windows" width="35" height="24" patternUnits="userSpaceOnUse">
+      <path stroke="#ffb588" stroke-width="5" stroke-linecap="round" d="M3 4h7m10 0h9M3 16h7"/>
+      <path stroke="#fa7982" stroke-width="5" stroke-linecap="round" d="M20 16h9"/>
+    </pattern>
+    <path id="spark" d="M0-11 3-3 11 0 3 3 0 11-3 3-11 0-3-3Z"/>
+    <path id="city" d="M0 177h79v-29h48v38h64v-18h58v28h62v-37h54v15h31v-39h59v61h37v-22h62v14h67v-28h61v-23h44v41h36v-25h55v-32h38v66h41v-24h72v-28h55v25h115v-36h48v36h58v-23h41v-27h51v178H0Z"/>
+    <path id="v" d="M0 0h23l11 52L55 0h23L45 72H18Z"/>
+    <path id="r" d="M0 72V0h20v12C26 2 34-3 47-2v20C29 16 22 24 22 42v30Z"/>
+    <path id="c" d="M72 28H51c-1-9-5-13-14-13-10 0-15 8-15 21s5 21 15 21c8 0 13-4 15-14h20C69 64 57 74 36 74 14 74 0 60 0 36S15-2 37-2c21 0 34 11 35 30Z"/>
+    <path id="e" fill-rule="evenodd" d="M72 42H22c1 11 7 16 16 16 7 0 11-3 13-7h20C66 67 54 74 37 74 14 74 0 60 0 36S15-2 37-2c24 0 37 16 35 44ZM22 29h29c-1-10-6-15-14-15s-14 5-15 15Z"/>
+    <path id="s" d="M67 22H47c-1-6-5-9-14-9-7 0-11 2-11 6 0 5 6 6 20 9 18 3 26 9 26 22 0 16-13 24-34 24C11 74 0 65 0 49h21c1 7 6 10 14 10s12-2 12-6c0-5-5-6-21-9C9 41 1 35 1 22 1 7 14-2 34-2c21 0 32 8 33 24Z"/>
+    <path id="o" fill-rule="evenodd" d="M38-2C14-2 0 12 0 36s14 38 38 38 38-14 38-38S62-2 38-2Zm0 17c11 0 16 8 16 21s-5 21-16 21-16-8-16-21 5-21 16-21Z"/>
+    <g id="word">
+      <use xlink:href="#v"/>
+      <use xlink:href="#r" x="78"/>
+      <use xlink:href="#c" x="124"/>
+      <use xlink:href="#r" x="201"/>
+      <use xlink:href="#e" x="247"/>
+      <use xlink:href="#s" x="323"/>
+      <use xlink:href="#o" x="395"/>
+      <path d="M476-27h22v99h-22z"/>
+      <use xlink:href="#v" x="503"/>
+      <use xlink:href="#e" x="580"/>
+      <use xlink:href="#r" x="657"/>
+    </g>
+    <path id="neon" d="M40 23a17 17 0 0 0-17 17v7a17 17 0 0 0 34 0v-7a17 17 0 0 0-17-17ZM78 24v39h22c15 0 15-20 0-20H78m19 0c14 0 14-19 0-19H78m84 4c-11-8-32-6-32 5 0 15 34 5 34 19 0 13-24 15-35 6"/>
+    <g id="speaker">
+      <rect width="71" height="108" rx="7" fill="#221a33"/>
+      <rect x="4" y="4" width="63" height="100" rx="5" fill="#412b4b"/>
+      <g transform="translate(35 70)">
+        <circle r="29" fill="#21182f"/>
+        <circle r="22" fill="url(#face)" stroke="#ff9674" stroke-width="3"/>
+        <circle r="11" fill="#281832"/>
+        <circle cy="-49" r="12" fill="#20162d"/>
+        <circle cy="-49" r="6" fill="#ffbe86"/>
+      </g>
+      <path d="M11 11h5" stroke="#80ddc4" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="meter" stroke-width="6" stroke-linecap="round">
+      <path stroke="#80ddc4" d="M0 0h8M0-10h8M0-20h8"/>
+      <path stroke="#ffbe86" d="M0-30h8M0-40h8"/>
+      <path stroke="#ff6f78" d="M0-50h8"/>
+    </g>
+    <g id="deck">
+      <ellipse rx="69" ry="13" fill="#ffbe86"/>
+      <ellipse rx="66" ry="10" fill="#211932"/>
+      <ellipse rx="49" ry="6" fill="none" stroke="#654269" stroke-width="2"/>
+      <ellipse rx="21" ry="4" fill="#fa7880"/>
+      <path d="M-4-2h8" stroke="#ffefc4" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-69-13h13l16 9h11" stroke="#80ddc4" stroke-width="4" fill="none"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1280v320H0z"/>
+  <g fill="#fff1be">
+    <path d="M1204 15a38 38 0 1 0 43 48 43 43 0 0 1-43-48Z"/>
+    <use xlink:href="#spark" x="858" y="62"/>
+    <use xlink:href="#spark" x="1115" y="75"/>
+    <use xlink:href="#spark" transform="translate(769 86) scale(.65)"/>
+    <use xlink:href="#spark" transform="translate(1146 24) scale(.6)"/>
+    <path d="M799 17h3v3h-3zM810 64h3v3h-3zM896 18h4v4h-4zM1083 14h3v3h-3zM1150 97h4v4h-4zM1250 22h3v3h-3zM1256 77h4v4h-4zM742 46h4v4h-4z"/>
+  </g>
+  <path d="M560 92h119l12-12h31l14 12h35l9 8H560zm552 22h75l13-12h28l10-10h42v22z" fill="#ffcfaa" opacity=".45"/>
+  <path d="M0 137l57-40 51 38 73-20 109 14 109-40 85 44 64-27 48 22 115-24 72 48 69-65 65 54 104-19 60 21 74-17 36 16 89-51v219H0Z" fill="#543560"/>
+  <use xlink:href="#city" fill="#302242"/>
+  <use xlink:href="#city" fill="url(#windows)"/>
+  <path fill="#271e39" d="M0 212h67v17h78v-28h51v34h165v-22h145v13h100v-30h91v33h81v-48h51v55h370v-42h81v126H0Z"/>
+  <path fill="url(#dusk)" d="M0 0h1280v320H0z"/>
+  <path d="M0 285h1280" stroke="#55395a" stroke-width="3" opacity=".4"/>
+  <g transform="translate(77 113) rotate(-3)">
+    <g transform="skewX(-10)">
+      <use xlink:href="#word" y="6" fill="#99495d"/>
+      <use xlink:href="#word" fill="#fff1df"/>
+    </g>
+    <path d="M-7 98h686l-5 10H-12Z" fill="#e47878"/>
+    <path d="M-15 112h686l-5 10H-20Z" fill="#ffbe86"/>
+    <path d="M-23 126h686l-5 10H-28Z" fill="#80ddc4"/>
+  </g>
+  <path stroke="#241932" stroke-width="4" fill="none" d="M820-5q22 48 117 60m127-8q79 5 221-48"/>
+  <g transform="translate(891 31) rotate(-5)">
+    <rect width="188" height="86" rx="15" fill="#57223e" stroke="#281832" stroke-width="10"/>
+    <rect x="3" y="3" width="182" height="80" rx="12" fill="none" stroke="#ff777b" stroke-width="3"/>
+    <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <use xlink:href="#neon" stroke="#ff4669" stroke-width="13"/>
+      <use xlink:href="#neon" stroke="#fff0b9" stroke-width="6"/>
+    </g>
+  </g>
+  <path fill="#2c213d" d="M839 170h51v-15h38v14h32v-25h72v17h38v-16h44v26h62v72H839Z"/>
+  <g transform="translate(884 233)">
+    <use xlink:href="#meter" y="-12"/>
+    <use xlink:href="#meter" x="19" y="-31"/>
+    <use xlink:href="#meter" x="38"/>
+    <use xlink:href="#meter" x="186" y="-15"/>
+    <use xlink:href="#meter" x="205" y="-33"/>
+    <use xlink:href="#meter" x="224" y="-6"/>
+  </g>
+  <use xlink:href="#speaker" x="796" y="135"/>
+  <use xlink:href="#speaker" x="1135" y="135"/>
+  <path d="M1190 249c57 23 34-74 66-69 14 2 9 18 0 15" fill="none" stroke="#191528" stroke-width="13" stroke-linecap="round"/>
+  <path fill="#191528" d="M930 255q11-33 39-37h67q26 6 36 37Z"/>
+  <g transform="translate(999 192) rotate(-5)">
+    <path d="M-60 3C-62-83 62-83 60 3" fill="none" stroke="#241932" stroke-width="15"/>
+    <path d="M-60 3C-62-83 62-83 60 3" fill="none" stroke="#ffbe86" stroke-width="6"/>
+    <path d="M-54-11l3-49 34 26q17-4 34 0l34-26 3 49c12 58-118 58-108 0Z" fill="#191528"/>
+    <path d="M-43-42l17 13-16 9ZM43-42 26-29l16 9Z" fill="#d46d82"/>
+    <rect x="-69" y="-16" width="19" height="41" rx="8" fill="#80ddc4" stroke="#216454" stroke-width="5"/>
+    <rect x="50" y="-16" width="19" height="41" rx="8" fill="#80ddc4" stroke="#216454" stroke-width="5"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-32 2l7-7 7 7M18 2l7-7 7 7" stroke="#ffce78" stroke-width="5"/>
+      <path d="M-39 11h-8m9 5-8 2m85-7h8m-9 5 8 2" stroke="#a25372" stroke-width="3"/>
+      <path d="M-22 34q22 5 44 0" stroke="#f55e68" stroke-width="6"/>
+    </g>
+    <path d="M-6 6H6L0 12Z" fill="#fa8d89"/>
+  </g>
+  <path fill="#22192f" d="M775 236h450l29 32v52H746v-52Z"/>
+  <path fill="url(#face)" d="M781 238h438l28 30H753Z"/>
+  <use xlink:href="#deck" x="875" y="253"/>
+  <use xlink:href="#deck" transform="translate(1125 253) scale(-1 1)"/>
+  <path stroke="#281832" stroke-width="5" d="M969 244v20m15-20v20m16-20v20m16-20v20m15-20v20"/>
+  <path stroke="#ffbe86" stroke-width="5" d="M963 256h12m3-8h12m4 12h12m4-11h12m3 7h12"/>
+  <path d="M913 248q-2-25 23-23 21 1 18 23Zm133 0q-2-23 19-23 22 0 22 23Z" fill="#191528"/>
+  <path d="M754 272h492" stroke="#ff9978" stroke-width="4"/>
+  <path d="M774 286h452v34H774Z" fill="#39223e"/>
+  <path d="M786 299h117m194 0h117" stroke="#80ddc4" stroke-linecap="round" stroke-width="6"/>
+  <path d="M1000 310c-66-36-11-47 0-26 11-21 66-10 0 26Z" fill="#fc7680" stroke="#722e4b" stroke-width="4"/>
+</svg>
