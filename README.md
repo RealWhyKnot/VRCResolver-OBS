@@ -17,8 +17,10 @@
 
 3. Restart OBS Studio and open **Tools → VRCResolver Live...**
 
-Streaming outside VRChat? [Email me first](mailto:contact@whyknot.dev).
+[VRCResolver Terms of Service, §7](https://vrcresolver.com/terms#s7)
 
-Bandwidth limits affect heavy or unapproved streams first.
-
-Patreon helps cover costs. Supporters can ask about exceptions.
+> VRCResolver streaming is for VRChat. Before streaming elsewhere, email [contact@whyknot.dev](mailto:contact@whyknot.dev) to request an exception.
+>
+> When bandwidth runs low, we first restrict streams that use excessive bandwidth or run outside VRChat without approval. We may revoke access only to the affected services.
+>
+> We consider each request individually. Patreon supporters help pay the server bills, so we're more likely to grant them an exception.
