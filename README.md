@@ -3,19 +3,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RealWhyKnot/VRCResolver-OBS/releases/latest"><img src=".github/assets/download.svg" alt="Download DLL" width="132"></a>
+  <a href="https://github.com/RealWhyKnot/VRCResolver-OBS/releases/latest"><img src=".github/assets/download.svg" alt="Download" width="132"></a>
   <a href="https://vrcresolver.com"><img src=".github/assets/website.svg" alt="VRCResolver website" width="81"></a>
   <a href="https://www.patreon.com/RealWhyKnot"><img src=".github/assets/patreon.svg" alt="Support on Patreon" width="81"></a>
 </p>
 
 ## Install on Windows (64-bit)
 
-1. Download `vrcresolver-obs.dll` from [Releases](https://github.com/RealWhyKnot/VRCResolver-OBS/releases/latest).
-2. Copy the DLL here, creating missing folders.
+1. Close OBS Studio.
+2. Download and run `vrcresolver-obs-*-win-x64-setup.exe` from [Releases](https://github.com/RealWhyKnot/VRCResolver-OBS/releases/latest).
+3. Open OBS Studio and choose **Tools → VRCResolver Live...**
 
-   `C:\ProgramData\obs-studio\plugins\vrcresolver-obs\bin\64bit\vrcresolver-obs.dll`
+### Manual or portable install
 
-3. Restart OBS Studio and open **Tools → VRCResolver Live...**
+If you prefer not to run the installer, extract `vrcresolver-obs-*-win-x64.zip` into your OBS Studio `plugins` folder (or copy `vrcresolver-obs.dll` directly):
+
+`C:\ProgramData\obs-studio\plugins\vrcresolver-obs\bin\64bit\vrcresolver-obs.dll`
+
+## License
+
+GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 
 [VRCResolver Terms of Service, §7](https://vrcresolver.com/terms#s7)
 
