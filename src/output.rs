@@ -1,10 +1,12 @@
 use std::ffi::{CString, c_char, c_float, c_int, c_void};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
-pub use crate::config::{LiveStatus, current_status, set_status_error, status_lock};
+pub use crate::config::{
+    LiveStatus, current_status, format_stop_summary, set_status_error, status_lock,
+};
 use crate::config::{PluginConfig, copy_to_clipboard, from_obs_settings, save_live_url};
 use crate::obs_ffi::{
     self, EncoderPacket, LOG_ERROR, LOG_INFO, LOG_WARNING, OBS_OUTPUT_AUDIO, OBS_OUTPUT_AV,
@@ -27,8 +29,21 @@ struct OutputState {
     publisher: Mutex<Option<PublisherHandle>>,
     extra_loaded: AtomicBool,
     active: AtomicBool,
+    segments_sent: AtomicU64,
     total_bytes: AtomicU64,
     dropped: AtomicU64,
+    peak_viewers: Arc<AtomicU32>,
+}
+
+fn record_segment_result(state: &OutputState, byte_len: u64, sent: bool) {
+    if sent {
+        state.segments_sent.fetch_add(1, Ordering::AcqRel);
+        let total = state.total_bytes.fetch_add(byte_len, Ordering::AcqRel) + byte_len;
+        status_lock().lock().bytes_sent = total;
+    } else {
+        let dropped = state.dropped.fetch_add(1, Ordering::AcqRel) + 1;
+        status_lock().lock().dropped_segments = dropped;
+    }
 }
 
 // SAFETY: Access to raw OBS pointers is serialized by OBS lifecycle callbacks and mutexes.
@@ -181,8 +196,10 @@ fn create_common(settings: *mut ObsData, output: *mut ObsOutput, audio_only: boo
         publisher: Mutex::new(None),
         extra_loaded: AtomicBool::new(false),
         active: AtomicBool::new(false),
+        segments_sent: AtomicU64::new(0),
         total_bytes: AtomicU64::new(0),
         dropped: AtomicU64::new(0),
+        peak_viewers: Arc::new(AtomicU32::new(0)),
     });
     Box::into_raw(state).cast::<c_void>()
 }
@@ -229,7 +246,9 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
     }
 
     *state.output_ref.lock() = Some(state.output as usize);
+    state.peak_viewers.store(0, Ordering::Release);
     let output_ref = Arc::clone(&state.output_ref);
+    let peak_viewers = Arc::clone(&state.peak_viewers);
     let auto_step_down = state.config.auto_step_down;
     let audio_only = state.audio_only;
 
@@ -240,9 +259,10 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
             granted_kbps,
             measured_kbps,
         } => {
+            peak_viewers.fetch_max(viewers, Ordering::AcqRel);
             let mut status = status_lock().lock();
             status.segments_sent = sequence.saturating_add(1);
-            status.viewers = viewers;
+            status.record_viewers(viewers);
             if granted_kbps > 0 {
                 status.granted_kbps = granted_kbps;
             }
@@ -253,6 +273,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
             viewers,
             reason,
         } => {
+            peak_viewers.fetch_max(viewers, Ordering::AcqRel);
             obs_ffi::log_msg(
                 LOG_INFO,
                 &format!("server cap update: {max_kbps} kbps (viewers={viewers}, reason={reason})"),
@@ -266,7 +287,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
             {
                 let mut status = status_lock().lock();
                 status.granted_kbps = max_kbps;
-                status.viewers = viewers;
+                status.record_viewers(viewers);
                 status.note =
                     format!("Adjusted to {max_kbps} kbps ({summary_reason}, {viewers} viewers)");
             }
@@ -343,8 +364,10 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
     let mode = capture_mode_for(state.audio_only, &state.config.loop_id);
     *state.segmenter.lock() = Segmenter::new(mode, AudioFormat::default());
     state.extra_loaded.store(false, Ordering::Release);
+    state.segments_sent.store(0, Ordering::Release);
     state.total_bytes.store(0, Ordering::Release);
     state.dropped.store(0, Ordering::Release);
+    state.peak_viewers.store(0, Ordering::Release);
     *state.publisher.lock() = Some(handle);
     state.active.store(true, Ordering::Release);
 
@@ -365,6 +388,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         status.granted_kbps = negotiated.granted_kbps;
         status.measured_kbps = 0;
         status.viewers = 0;
+        status.peak_viewers = 0;
         status.segments_sent = 0;
         status.bytes_sent = 0;
         status.dropped_segments = 0;
@@ -402,7 +426,7 @@ unsafe extern "C" fn stop_output(data: *mut c_void, _ts: u64) {
     }
     // SAFETY: data points to live OutputState owned by libobs until destroy_output.
     let state = unsafe { &*(data.cast::<OutputState>()) };
-    state.active.store(false, Ordering::Release);
+    let was_active = state.active.swap(false, Ordering::AcqRel);
     *state.output_ref.lock() = None;
     if let Some(obs) = obs_ffi::api() {
         // SAFETY: state.output is valid during stop_output.
@@ -413,15 +437,36 @@ unsafe extern "C" fn stop_output(data: *mut c_void, _ts: u64) {
     let trailing = state.segmenter.lock().flush();
     if let Some(publisher) = state.publisher.lock().take() {
         if let Some(segment) = trailing {
-            let _ = publisher.try_send_segment(segment);
+            let byte_len = u64::try_from(segment.ts_bytes.len()).unwrap_or(0);
+            let sent = publisher.try_send_segment(segment);
+            record_segment_result(state, byte_len, sent);
         }
         publisher.stop();
     }
-    let mut status = status_lock().lock();
-    status.active = false;
-    status.connecting = false;
-    if status.last_error.is_empty() {
-        status.note = "Stopped".to_owned();
+    let (segments, dropped, bytes, peak_viewers) = {
+        let mut status = status_lock().lock();
+        status.active = false;
+        status.connecting = false;
+        if status.last_error.is_empty() {
+            status.note = "Stopped".to_owned();
+        }
+        let segments = state
+            .segments_sent
+            .load(Ordering::Acquire)
+            .max(status.segments_sent);
+        let dropped = state.dropped.load(Ordering::Acquire);
+        let bytes = state.total_bytes.load(Ordering::Acquire);
+        let peak_viewers = state
+            .peak_viewers
+            .load(Ordering::Acquire)
+            .max(status.peak_viewers);
+        (segments, dropped, bytes, peak_viewers)
+    };
+    if was_active {
+        obs_ffi::log_msg(
+            LOG_INFO,
+            &format_stop_summary(segments, dropped, bytes, peak_viewers),
+        );
     }
 }
 
@@ -462,13 +507,7 @@ unsafe extern "C" fn encoded_packet(data: *mut c_void, packet: *mut EncoderPacke
             .lock()
             .as_ref()
             .is_some_and(|publisher| publisher.try_send_segment(segment));
-        if sent {
-            let total = state.total_bytes.fetch_add(byte_len, Ordering::AcqRel) + byte_len;
-            status_lock().lock().bytes_sent = total;
-        } else {
-            let dropped = state.dropped.fetch_add(1, Ordering::AcqRel) + 1;
-            status_lock().lock().dropped_segments = dropped;
-        }
+        record_segment_result(state, byte_len, sent);
     }
 }
 

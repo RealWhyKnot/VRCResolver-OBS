@@ -1,4 +1,4 @@
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 
 use parking_lot::Mutex;
@@ -63,6 +63,34 @@ pub fn stop_stream() {
     if let Some(session) = old {
         release_session(session);
         obs_ffi::log_msg(LOG_INFO, "stopped VRCResolver stream");
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoEncoderConfig {
+    pub strings: Vec<(&'static CStr, &'static CStr)>,
+    pub ints: Vec<(&'static CStr, i64)>,
+    pub bools: Vec<(&'static CStr, bool)>,
+}
+
+pub fn video_encoder_config(encoder_id: &str, bitrate_kbps: u32) -> VideoEncoderConfig {
+    let mut strings = vec![(c"rate_control", c"CBR"), (c"profile", c"main")];
+    let ints = vec![
+        (c"bitrate", i64::from(bitrate_kbps)),
+        (c"keyint_sec", 1),
+        (c"bf", 0),
+        (c"bframes", 0),
+    ];
+    let bools = vec![(c"repeat_headers", true), (c"lookahead", false)];
+    if encoder_id == "obs_x264" {
+        strings.push((c"preset", c"veryfast"));
+        strings.push((c"tune", c"zerolatency"));
+        strings.push((c"x264opts", c"bframes=0:repeat-headers=1:aud=1"));
+    }
+    VideoEncoderConfig {
+        strings,
+        ints,
+        bools,
     }
 }
 
@@ -137,26 +165,16 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             let chosen_enc = choose_video_encoder(&config.encoder_id)?;
             let c_enc_id =
                 CString::new(chosen_enc.as_str()).map_err(|_| "invalid encoder id".to_owned())?;
+            let encoder_cfg = video_encoder_config(&chosen_enc, config.requested_kbps);
             let video_settings = (obs.data_create)();
-            (obs.data_set_string)(video_settings, c"rate_control".as_ptr(), c"CBR".as_ptr());
-            (obs.data_set_int)(
-                video_settings,
-                c"bitrate".as_ptr(),
-                i64::from(config.requested_kbps),
-            );
-            (obs.data_set_int)(video_settings, c"keyint_sec".as_ptr(), 1);
-            (obs.data_set_int)(video_settings, c"bf".as_ptr(), 0);
-            (obs.data_set_int)(video_settings, c"bframes".as_ptr(), 0);
-            (obs.data_set_bool)(video_settings, c"repeat_headers".as_ptr(), true);
-            (obs.data_set_string)(video_settings, c"profile".as_ptr(), c"main".as_ptr());
-            if chosen_enc == "obs_x264" {
-                (obs.data_set_string)(video_settings, c"preset".as_ptr(), c"veryfast".as_ptr());
-                (obs.data_set_string)(video_settings, c"tune".as_ptr(), c"zerolatency".as_ptr());
-                (obs.data_set_string)(
-                    video_settings,
-                    c"x264opts".as_ptr(),
-                    c"bframes=0:repeat-headers=1:aud=1".as_ptr(),
-                );
+            for (key, value) in encoder_cfg.strings {
+                (obs.data_set_string)(video_settings, key.as_ptr(), value.as_ptr());
+            }
+            for (key, value) in encoder_cfg.ints {
+                (obs.data_set_int)(video_settings, key.as_ptr(), value);
+            }
+            for (key, value) in encoder_cfg.bools {
+                (obs.data_set_bool)(video_settings, key.as_ptr(), value);
             }
             video_encoder = (obs.video_encoder_create)(
                 c_enc_id.as_ptr(),

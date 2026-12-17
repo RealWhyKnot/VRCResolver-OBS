@@ -20,12 +20,31 @@ pub struct LiveStatus {
     pub granted_kbps: u32,
     pub measured_kbps: u32,
     pub viewers: u32,
+    pub peak_viewers: u32,
     pub segments_sent: u64,
     pub bytes_sent: u64,
     pub dropped_segments: u64,
     pub clamped: bool,
     pub note: String,
     pub last_error: String,
+}
+
+impl LiveStatus {
+    pub fn record_viewers(&mut self, viewers: u32) {
+        self.viewers = viewers;
+        self.peak_viewers = self.peak_viewers.max(viewers);
+    }
+}
+
+pub fn format_stop_summary(
+    segments: u64,
+    dropped_segments: u64,
+    bytes: u64,
+    peak_viewers: u32,
+) -> String {
+    format!(
+        "stream stopped (segments={segments}, dropped_segments={dropped_segments}, bytes={bytes}, peak_viewers={peak_viewers})"
+    )
 }
 
 static STATUS: OnceLock<Mutex<LiveStatus>> = OnceLock::new();
