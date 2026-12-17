@@ -53,7 +53,7 @@ pub struct QuoteResponse {
     pub monthly_projected_pct: Option<u8>,
     pub remaining_bytes: Option<u64>,
     pub safe_sustained_kbps: Option<u64>,
-    pub live_tx_kbps: u64,
+    pub live_transmit_kbps: u64,
     pub link_kbps: Option<u64>,
     pub retry_after_seconds: Option<u32>,
 }
@@ -66,7 +66,8 @@ impl QuoteResponse {
         let proj = self
             .monthly_projected_pct
             .map_or_else(|| "n/a".to_owned(), |pct| format!("{pct}%"));
-        let tx_mbps = f64::from(u32::try_from(self.live_tx_kbps).unwrap_or(u32::MAX)) / 1000.0;
+        let transmit_mbps =
+            f64::from(u32::try_from(self.live_transmit_kbps).unwrap_or(u32::MAX)) / 1000.0;
         let loop_note = if self.loop_video_kbps > 0 {
             format!(" | Loop video: {} kbps", self.loop_video_kbps)
         } else {
@@ -83,7 +84,7 @@ impl QuoteResponse {
                 self.max_streams,
                 used,
                 proj,
-                tx_mbps,
+                transmit_mbps,
                 self.network_level,
                 self.memory_level,
             )
@@ -99,7 +100,7 @@ impl QuoteResponse {
                 self.max_streams,
                 used,
                 proj,
-                tx_mbps,
+                transmit_mbps,
                 self.network_level,
                 self.memory_level,
             )
@@ -231,10 +232,11 @@ pub async fn fetch_quote(
     if !status.is_success() {
         return Err(format!("server returned HTTP {}", status.as_u16()));
     }
-    response
-        .json::<QuoteResponse>()
+    let text = response
+        .text()
         .await
-        .map_err(|err| format!("invalid quote JSON: {err}"))
+        .map_err(|err| format!("failed reading quote response: {err}"))?;
+    serde_json::from_str::<QuoteResponse>(&text).map_err(|err| format!("invalid quote JSON: {err}"))
 }
 
 pub struct PublisherHandle {
