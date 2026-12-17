@@ -26,7 +26,6 @@ pub const ID_LOOP_UPLOAD_BTN: i32 = 117;
 pub const ID_LOOP_STATUS_TEXT: i32 = 118;
 pub const ID_REQ_KBPS_EDIT: i32 = 104;
 pub const ID_MIN_KBPS_EDIT: i32 = 105;
-pub const ID_VIEWERS_EDIT: i32 = 106;
 pub const ID_AUTO_STEP_CHECK: i32 = 107;
 pub const ID_CHECK_ROOM_BTN: i32 = 108;
 pub const ID_QUOTE_TEXT: i32 = 109;
@@ -331,21 +330,14 @@ pub fn populate_controls(
         ID_REQ_KBPS_EDIT,
         &cfg.requested_kbps.to_string(),
         bits(ES_NUMBER),
-        [140, 208, 95, 24],
+        [140, 208, 130, 24],
     );
-    ui.label("Min (kbps):", [250, 212, 75, 20]);
+    ui.label("Min (kbps):", [286, 212, 82, 20]);
     ui.edit(
         ID_MIN_KBPS_EDIT,
         &cfg.min_kbps.to_string(),
         bits(ES_NUMBER),
-        [328, 208, 80, 24],
-    );
-    ui.label("Viewers:", [420, 212, 52, 20]);
-    ui.edit(
-        ID_VIEWERS_EDIT,
-        &cfg.expected_viewers.to_string(),
-        bits(ES_NUMBER),
-        [474, 208, 40, 24],
+        [374, 208, 140, 24],
     );
 
     let chk = ui.child(
@@ -362,15 +354,15 @@ pub fn populate_controls(
     }
     ui.button(
         ID_CHECK_ROOM_BTN,
-        "Check Capacity",
+        "Check Availability",
         BS_PUSHBUTTON,
         [374, 242, 140, 26],
     );
 
-    ui.label("Server Capacity:", [16, 276, 200, 20]);
+    ui.label("Availability:", [16, 276, 200, 20]);
     ui.edit(
         ID_QUOTE_TEXT,
-        "Checking available bandwidth…",
+        "Checking availability…",
         bits(ES_MULTILINE) | bits(ES_READONLY) | WS_BORDER,
         [16, 296, 498, 56],
     );

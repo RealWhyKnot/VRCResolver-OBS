@@ -116,7 +116,6 @@ pub struct PluginConfig {
     pub requested_kbps: u32,
     pub min_kbps: u32,
     pub audio_bitrate_kbps: u32,
-    pub expected_viewers: u32,
     pub auto_step_down: bool,
     #[serde(default)]
     pub loop_file_path: String,
@@ -137,7 +136,6 @@ impl Default for PluginConfig {
             requested_kbps: 8_000,
             min_kbps: 2_000,
             audio_bitrate_kbps: 160,
-            expected_viewers: 5,
             auto_step_down: true,
             loop_file_path: String::new(),
             loop_preset: LoopPresetChoice::Compact,
@@ -160,7 +158,6 @@ impl PluginConfig {
         self.requested_kbps = self.requested_kbps.clamp(floor, ceil);
         self.min_kbps = self.min_kbps.clamp(floor, self.requested_kbps);
         self.audio_bitrate_kbps = self.audio_bitrate_kbps.clamp(96, 320);
-        self.expected_viewers = self.expected_viewers.clamp(1, 500);
         self
     }
 }
@@ -293,8 +290,6 @@ pub(crate) fn from_obs_settings(
         }
         cfg.requested_kbps = read_obs_u32(obs, settings, c"requested_kbps", cfg.requested_kbps);
         cfg.min_kbps = read_obs_u32(obs, settings, c"min_kbps", cfg.min_kbps);
-        cfg.expected_viewers =
-            read_obs_u32(obs, settings, c"expected_viewers", cfg.expected_viewers);
         cfg.auto_step_down = (obs.data_get_bool)(settings, c"auto_step_down".as_ptr());
         if let Some(loop_id) = read_obs_string(obs, settings, c"loop_id") {
             cfg.loop_id = loop_id;

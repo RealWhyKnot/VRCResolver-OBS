@@ -31,8 +31,8 @@ use crate::ui_layout::{
     ID_AUTO_STEP_CHECK, ID_CHECK_ROOM_BTN, ID_COPY_URL_BTN, ID_ENCODER_COMBO, ID_LOOP_BROWSE_BTN,
     ID_LOOP_PATH_EDIT, ID_LOOP_PRESET_COMBO, ID_LOOP_STATUS_TEXT, ID_LOOP_UPLOAD_BTN,
     ID_MIN_KBPS_EDIT, ID_MODE_COMBO, ID_PATREON_BTN, ID_QUOTE_TEXT, ID_REQ_KBPS_EDIT,
-    ID_SERVER_EDIT, ID_START_STOP_BTN, ID_STATUS_TEXT, ID_URL_EDIT, ID_VIEWERS_EDIT, PATREON_URL,
-    browse_loop_file, open_external_url, populate_controls, sync_mode_controls, wide,
+    ID_SERVER_EDIT, ID_START_STOP_BTN, ID_STATUS_TEXT, ID_URL_EDIT, PATREON_URL, browse_loop_file,
+    open_external_url, populate_controls, sync_mode_controls, wide,
 };
 
 const TIMER_REFRESH_ID: usize = 1;
@@ -166,10 +166,6 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
         .trim()
         .parse::<u32>()
         .unwrap_or(if mode.is_audio_capture() { 96 } else { 2_000 });
-    let expected_viewers = get_ctrl_text(hwnd, ID_VIEWERS_EDIT)
-        .trim()
-        .parse::<u32>()
-        .unwrap_or(5);
     let auto_step_down = {
         // SAFETY: Valid dialog item id.
         unsafe { SendMessageW(GetDlgItem(hwnd, ID_AUTO_STEP_CHECK), BM_GETCHECK, 0, 0) != 0 }
@@ -186,7 +182,6 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
         requested_kbps,
         min_kbps,
         audio_bitrate_kbps: 160,
-        expected_viewers,
         auto_step_down,
         loop_file_path: get_ctrl_text(hwnd, ID_LOOP_PATH_EDIT),
         loop_preset: selected_preset(hwnd),
@@ -199,20 +194,13 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
 fn trigger_quote_fetch(hwnd: HWND) {
     let cfg = read_form_config(hwnd);
     save_config(&cfg);
-    set_ctrl_text(hwnd, ID_QUOTE_TEXT, "Checking available bandwidth…");
+    set_ctrl_text(hwnd, ID_QUOTE_TEXT, "Checking availability…");
     let loop_id = (cfg.mode == StreamModeChoice::LoopVideo && !cfg.loop_id.is_empty())
         .then(|| cfg.loop_id.clone());
     runtime().spawn(async move {
-        let text = match fetch_quote(
-            &cfg.server_url,
-            cfg.mode,
-            cfg.expected_viewers,
-            loop_id.as_deref(),
-        )
-        .await
-        {
+        let text = match fetch_quote(&cfg.server_url, cfg.mode, loop_id.as_deref()).await {
             Ok(quote) => quote.summary_text(),
-            Err(err) => format!("Couldn’t check capacity: {err}"),
+            Err(err) => format!("Couldn’t check availability: {err}"),
         };
         *ui_globals().pending_quote.lock() = Some(text);
     });
@@ -248,7 +236,6 @@ fn trigger_loop_upload(hwnd: HWND) {
                 if let Ok(quote) = fetch_quote(
                     &cfg.server_url,
                     StreamModeChoice::LoopVideo,
-                    cfg.expected_viewers,
                     Some(&uploaded.loop_id),
                 )
                 .await

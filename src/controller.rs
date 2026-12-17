@@ -112,11 +112,6 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             c"min_kbps".as_ptr(),
             i64::from(config.min_kbps),
         );
-        (obs.data_set_int)(
-            out_settings,
-            c"expected_viewers".as_ptr(),
-            i64::from(config.expected_viewers),
-        );
         (obs.data_set_bool)(
             out_settings,
             c"auto_step_down".as_ptr(),

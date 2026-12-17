@@ -257,11 +257,18 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
                 LOG_INFO,
                 &format!("server cap update: {max_kbps} kbps (viewers={viewers}, reason={reason})"),
             );
+            let summary_reason = match reason.as_str() {
+                "viewer_load" => "viewer count",
+                "bandwidth_tight" | "bandwidth_headroom" => "network load",
+                "headroom_recovered" => "more headroom",
+                _ => "server load",
+            };
             {
                 let mut status = status_lock().lock();
                 status.granted_kbps = max_kbps;
                 status.viewers = viewers;
-                status.note = format!("Adjusted to {max_kbps} kbps ({reason}, {viewers} viewers)");
+                status.note =
+                    format!("Adjusted to {max_kbps} kbps ({summary_reason}, {viewers} viewers)");
             }
             if auto_step_down {
                 let guard = output_ref.lock();
@@ -303,7 +310,6 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         mode: state.config.mode,
         requested_kbps: state.config.requested_kbps,
         min_kbps: state.config.min_kbps,
-        expected_viewers: state.config.expected_viewers,
         loop_id,
     };
 

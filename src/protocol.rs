@@ -43,31 +43,11 @@ pub struct QuoteResponse {
     pub recommended_kbps: u32,
     #[serde(default)]
     pub loop_video_kbps: u32,
-    pub expected_viewers: u32,
-    pub active_streams: usize,
-    pub max_streams: usize,
-    pub budget_source: String,
-    pub network_level: String,
-    pub memory_level: String,
-    pub monthly_used_pct: Option<u8>,
-    pub monthly_projected_pct: Option<u8>,
-    pub remaining_bytes: Option<u64>,
-    pub safe_sustained_kbps: Option<u64>,
-    pub live_transmit_kbps: u64,
-    pub link_kbps: Option<u64>,
     pub retry_after_seconds: Option<u32>,
 }
 
 impl QuoteResponse {
     pub fn summary_text(&self) -> String {
-        let used = self
-            .monthly_used_pct
-            .map_or_else(|| "n/a".to_owned(), |pct| format!("{pct}%"));
-        let proj = self
-            .monthly_projected_pct
-            .map_or_else(|| "n/a".to_owned(), |pct| format!("{pct}%"));
-        let transmit_mbps =
-            f64::from(u32::try_from(self.live_transmit_kbps).unwrap_or(u32::MAX)) / 1000.0;
         let loop_note = if self.loop_video_kbps > 0 {
             format!(" | Loop video: {} kbps", self.loop_video_kbps)
         } else {
@@ -75,35 +55,20 @@ impl QuoteResponse {
         };
         if self.accepted {
             format!(
-                "ACCEPTED ({}) | Max: {} kbps | Rec: {} kbps{loop_note} | Active: {}/{}\r\n\
-                 Monthly cap: {} used ({} proj) | Live TX: {:.1} Mbps | Net: {} | Mem: {}",
-                self.mode,
-                self.max_kbps,
-                self.recommended_kbps,
-                self.active_streams,
-                self.max_streams,
-                used,
-                proj,
-                transmit_mbps,
-                self.network_level,
-                self.memory_level,
+                "Available ({}) | Max: {} kbps | Recommended: {} kbps{loop_note}",
+                self.mode, self.max_kbps, self.recommended_kbps,
             )
         } else {
-            let reason = self.reason.as_deref().unwrap_or("unavailable");
+            let reason = match self.reason.as_deref() {
+                Some("node_full") => "all stream slots are in use",
+                Some("bandwidth_tight") => "bandwidth is tight; try audio only or a lower bitrate",
+                Some("memory_tight" | "server_busy") => "server is temporarily busy",
+                _ => "temporarily unavailable",
+            };
             let retry = self
                 .retry_after_seconds
                 .map_or_else(String::new, |sec| format!(" (retry in {sec}s)"));
-            format!(
-                "DENIED: {reason}{retry} | Active streams: {}/{}\r\n\
-                 Monthly cap: {} used ({} projected) | Live server TX: {:.1} Mbps | Net: {} | Mem: {}",
-                self.active_streams,
-                self.max_streams,
-                used,
-                proj,
-                transmit_mbps,
-                self.network_level,
-                self.memory_level,
-            )
+            format!("Unavailable: {reason}{retry}")
         }
     }
 }
@@ -114,7 +79,6 @@ pub struct NegotiateParams {
     pub mode: StreamModeChoice,
     pub requested_kbps: u32,
     pub min_kbps: u32,
-    pub expected_viewers: u32,
     pub loop_id: Option<String>,
 }
 
@@ -205,15 +169,10 @@ pub fn resolve_public_url(server_url: &str, relative_or_abs: &str) -> String {
 pub async fn fetch_quote(
     server_url: &str,
     mode: StreamModeChoice,
-    expected_viewers: u32,
     loop_id: Option<&str>,
 ) -> Result<QuoteResponse, String> {
     let base = server_url.trim().trim_end_matches('/');
-    let mut endpoint = format!(
-        "{base}/api/stream/quote?mode={}&viewers={}",
-        mode.as_str(),
-        expected_viewers.clamp(1, 500)
-    );
+    let mut endpoint = format!("{base}/api/stream/quote?mode={}", mode.as_str());
     if let Some(id) = loop_id.filter(|raw| !raw.trim().is_empty()) {
         endpoint.push_str("&loop_id=");
         endpoint.push_str(id.trim());
@@ -300,7 +259,9 @@ fn format_start_error(value: &Value) -> String {
         "bandwidth_tight" => {
             "Server bandwidth is tight right now. Try Audio Only or a lower bitrate.".to_owned()
         }
-        "memory_tight" => "Server memory is tight right now. Try again shortly.".to_owned(),
+        "memory_tight" | "server_busy" => {
+            "Server is temporarily busy. Try again shortly.".to_owned()
+        }
         "node_full" => "All stream slots are in use. Try again later.".to_owned(),
         "loop_not_found" => {
             "Uploaded loop visual expired or not found. Click 'Upload Visual' again.".to_owned()
@@ -322,7 +283,6 @@ pub async fn start_publisher(
         "mode": params.mode.as_str(),
         "requested_kbps": params.requested_kbps,
         "min_kbps": params.min_kbps,
-        "expected_viewers": params.expected_viewers,
     });
     if let Some(loop_id) = params.loop_id.as_deref().filter(|id| !id.is_empty())
         && let Some(map) = start_msg.as_object_mut()
