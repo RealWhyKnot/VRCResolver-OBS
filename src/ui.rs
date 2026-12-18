@@ -30,9 +30,9 @@ use crate::protocol::{fetch_quote, runtime};
 use crate::ui_layout::{
     ID_AUTO_STEP_CHECK, ID_CHECK_ROOM_BTN, ID_COPY_URL_BTN, ID_ENCODER_COMBO, ID_LOOP_BROWSE_BTN,
     ID_LOOP_PATH_EDIT, ID_LOOP_PRESET_COMBO, ID_LOOP_STATUS_TEXT, ID_LOOP_UPLOAD_BTN,
-    ID_MIN_KBPS_EDIT, ID_MODE_COMBO, ID_PATREON_BTN, ID_QUOTE_TEXT, ID_REQ_KBPS_EDIT,
-    ID_SERVER_EDIT, ID_START_STOP_BTN, ID_STATUS_TEXT, ID_URL_EDIT, PATREON_URL, browse_loop_file,
-    open_external_url, populate_controls, sync_mode_controls, wide,
+    ID_LOW_LATENCY_CHECK, ID_MIN_KBPS_EDIT, ID_MODE_COMBO, ID_PATREON_BTN, ID_QUOTE_TEXT,
+    ID_REQ_KBPS_EDIT, ID_SERVER_EDIT, ID_START_STOP_BTN, ID_STATUS_TEXT, ID_URL_EDIT, PATREON_URL,
+    browse_loop_file, open_external_url, populate_controls, sync_mode_controls, wide,
 };
 
 const TIMER_REFRESH_ID: usize = 1;
@@ -170,6 +170,10 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
         // SAFETY: Valid dialog item id.
         unsafe { SendMessageW(GetDlgItem(hwnd, ID_AUTO_STEP_CHECK), BM_GETCHECK, 0, 0) != 0 }
     };
+    let low_latency_url = {
+        // SAFETY: Valid dialog item id.
+        unsafe { SendMessageW(GetDlgItem(hwnd, ID_LOW_LATENCY_CHECK), BM_GETCHECK, 0, 0) != 0 }
+    };
     let loop_snapshot = ui_globals().loop_state.lock();
     let loop_id = loop_snapshot.loop_id.clone();
     let loop_summary = loop_snapshot.summary.clone();
@@ -183,6 +187,7 @@ fn read_form_config(hwnd: HWND) -> PluginConfig {
         min_kbps,
         audio_bitrate_kbps: 160,
         auto_step_down,
+        low_latency_url,
         loop_file_path: get_ctrl_text(hwnd, ID_LOOP_PATH_EDIT),
         loop_preset: selected_preset(hwnd),
         loop_id,
@@ -289,12 +294,17 @@ fn refresh_status(hwnd: HWND) {
         },
     );
 
-    if !status.stream_url.is_empty() {
+    let low_latency_checked = {
+        // SAFETY: Valid dialog item id.
+        unsafe { SendMessageW(GetDlgItem(hwnd, ID_LOW_LATENCY_CHECK), BM_GETCHECK, 0, 0) != 0 }
+    };
+    let display_url = status.preferred_url(low_latency_checked);
+    if !display_url.is_empty() {
         let mut shown = ui_globals().last_url_shown.lock();
-        if *shown != status.stream_url {
-            *shown = status.stream_url.clone();
+        if *shown != display_url {
+            *shown = display_url.to_owned();
             drop(shown);
-            set_ctrl_text(hwnd, ID_URL_EDIT, &status.stream_url);
+            set_ctrl_text(hwnd, ID_URL_EDIT, display_url);
         }
     }
 
@@ -375,6 +385,11 @@ unsafe extern "system" fn wnd_proc(
                         globals.action_busy.store(false, Ordering::Release);
                         refresh_status(hwnd);
                     }
+                }
+                ID_LOW_LATENCY_CHECK => {
+                    let cfg = read_form_config(hwnd);
+                    save_config(&cfg);
+                    refresh_status(hwnd);
                 }
                 ID_COPY_URL_BTN => {
                     let url = get_ctrl_text(hwnd, ID_URL_EDIT);

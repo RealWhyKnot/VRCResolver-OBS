@@ -16,6 +16,8 @@ pub struct LiveStatus {
     pub connecting: bool,
     pub mode: StreamModeChoice,
     pub stream_url: String,
+    pub hls_url: String,
+    pub direct_url: String,
     pub requested_kbps: u32,
     pub granted_kbps: u32,
     pub measured_kbps: u32,
@@ -27,6 +29,56 @@ pub struct LiveStatus {
     pub clamped: bool,
     pub note: String,
     pub last_error: String,
+}
+
+impl LiveStatus {
+    pub fn preferred_url(&self, low_latency_ts: bool) -> &str {
+        if self.mode != StreamModeChoice::LoopVideo && low_latency_ts && !self.direct_url.is_empty()
+        {
+            return &self.direct_url;
+        }
+        if !self.hls_url.is_empty() {
+            return &self.hls_url;
+        }
+        &self.stream_url
+    }
+
+    pub(crate) fn mark_started(
+        &mut self,
+        config: &PluginConfig,
+        public_url: &str,
+        direct_url: &str,
+        granted_kbps: u32,
+        clamped: bool,
+        copied: bool,
+    ) {
+        self.connecting = false;
+        self.active = true;
+        self.mode = config.mode;
+        self.hls_url = public_url.to_owned();
+        self.direct_url = direct_url.to_owned();
+        self.stream_url = self.preferred_url(config.low_latency_url).to_owned();
+        self.requested_kbps = config.requested_kbps;
+        self.granted_kbps = granted_kbps;
+        self.measured_kbps = 0;
+        self.viewers = 0;
+        self.peak_viewers = 0;
+        self.segments_sent = 0;
+        self.bytes_sent = 0;
+        self.dropped_segments = 0;
+        self.clamped = clamped;
+        self.last_error.clear();
+        self.note = if clamped {
+            format!(
+                "Live (limited to {granted_kbps} kbps){}",
+                if copied { " - URL copied" } else { "" }
+            )
+        } else if copied {
+            "Live - Stream URL copied to clipboard".to_owned()
+        } else {
+            "Live".to_owned()
+        };
+    }
 }
 
 impl LiveStatus {
@@ -127,6 +179,10 @@ impl LoopPresetChoice {
     }
 }
 
+const fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginConfig {
     pub server_url: String,
@@ -136,6 +192,8 @@ pub struct PluginConfig {
     pub min_kbps: u32,
     pub audio_bitrate_kbps: u32,
     pub auto_step_down: bool,
+    #[serde(default = "default_true")]
+    pub low_latency_url: bool,
     #[serde(default)]
     pub loop_file_path: String,
     #[serde(default)]
@@ -156,6 +214,7 @@ impl Default for PluginConfig {
             min_kbps: 2_000,
             audio_bitrate_kbps: 160,
             auto_step_down: true,
+            low_latency_url: true,
             loop_file_path: String::new(),
             loop_preset: LoopPresetChoice::Compact,
             loop_id: String::new(),
@@ -310,6 +369,7 @@ pub(crate) fn from_obs_settings(
         cfg.requested_kbps = read_obs_u32(obs, settings, c"requested_kbps", cfg.requested_kbps);
         cfg.min_kbps = read_obs_u32(obs, settings, c"min_kbps", cfg.min_kbps);
         cfg.auto_step_down = (obs.data_get_bool)(settings, c"auto_step_down".as_ptr());
+        cfg.low_latency_url = (obs.data_get_bool)(settings, c"low_latency_url".as_ptr());
         if let Some(loop_id) = read_obs_string(obs, settings, c"loop_id") {
             cfg.loop_id = loop_id;
             cfg.mode = StreamModeChoice::LoopVideo;

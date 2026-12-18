@@ -87,6 +87,7 @@ pub struct NegotiatedStream {
     pub stream_id: String,
     pub key: String,
     pub public_url: String,
+    pub direct_url: String,
     pub granted_kbps: u32,
     pub min_kbps: u32,
     pub max_kbps: u32,
@@ -151,6 +152,18 @@ pub fn ws_url_from_base(server_url: &str) -> Result<String, String> {
     parsed.set_query(None);
     parsed.set_fragment(None);
     Ok(parsed.to_string())
+}
+
+pub fn derive_direct_url(public_url: &str) -> String {
+    if let Some((path, query)) = public_url.split_once('?')
+        && let Some(stem) = path.strip_suffix(".m3u8")
+    {
+        return format!("{stem}.ts?{query}");
+    }
+    if let Some(stem) = public_url.strip_suffix(".m3u8") {
+        return format!("{stem}.ts");
+    }
+    public_url.to_owned()
 }
 
 pub fn resolve_public_url(server_url: &str, relative_or_abs: &str) -> String {
@@ -328,6 +341,7 @@ pub async fn start_publisher(
         .get("public_url")
         .and_then(Value::as_str)
         .ok_or_else(|| "missing public_url in stream_ready".to_owned())?;
+    let raw_direct = ready.get("direct_url").and_then(Value::as_str);
     let granted_kbps = json_u32(&ready, "granted_kbps", params.requested_kbps);
     let min_kbps = json_u32(&ready, "min_kbps", params.min_kbps);
     let max_kbps = json_u32(&ready, "max_kbps", granted_kbps);
@@ -336,10 +350,17 @@ pub async fn start_publisher(
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
+    let public_url = resolve_public_url(&params.server_url, raw_url);
+    let direct_url = raw_direct.map_or_else(
+        || derive_direct_url(&public_url),
+        |raw| resolve_public_url(&params.server_url, raw),
+    );
+
     let negotiated = NegotiatedStream {
         stream_id: stream_id.clone(),
         key: key.clone(),
-        public_url: resolve_public_url(&params.server_url, raw_url),
+        public_url,
+        direct_url,
         granted_kbps,
         min_kbps,
         max_kbps,

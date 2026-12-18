@@ -145,6 +145,11 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             c"auto_step_down".as_ptr(),
             config.auto_step_down,
         );
+        (obs.data_set_bool)(
+            out_settings,
+            c"low_latency_url".as_ptr(),
+            config.low_latency_url,
+        );
         if let Some(loop_cstr) = &c_loop_id {
             (obs.data_set_string)(out_settings, c"loop_id".as_ptr(), loop_cstr.as_ptr());
         }

@@ -35,6 +35,7 @@ pub const ID_URL_EDIT: i32 = 112;
 pub const ID_STATUS_TEXT: i32 = 113;
 pub const ID_PATREON_BTN: i32 = 119;
 pub const ID_DISCLAIMER_TEXT: i32 = 120;
+pub const ID_LOW_LATENCY_CHECK: i32 = 121;
 
 pub const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
 pub const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
@@ -171,6 +172,7 @@ pub fn sync_mode_controls(hwnd: HWND, mode: StreamModeChoice) {
     set_ctrl_enabled(hwnd, ID_LOOP_BROWSE_BTN, loop_on);
     set_ctrl_enabled(hwnd, ID_LOOP_PRESET_COMBO, loop_on);
     set_ctrl_enabled(hwnd, ID_LOOP_UPLOAD_BTN, loop_on);
+    set_ctrl_enabled(hwnd, ID_LOW_LATENCY_CHECK, !loop_on);
 }
 
 pub fn browse_loop_file(owner: HWND) -> Option<String> {
@@ -380,7 +382,24 @@ pub fn populate_controls(
         [368, 366, 146, 34],
     );
 
-    ui.label("VRChat Stream URL (.m3u8):", [16, 412, 260, 20]);
+    ui.label("VRChat Stream URL:", [16, 412, 160, 20]);
+    let low_latency_chk = ui.child(
+        0,
+        "BUTTON",
+        "Low-latency .ts (AVPro + Unity)",
+        WS_TABSTOP | bits(BS_AUTOCHECKBOX),
+        [274, 410, 240, 20],
+        Some(ID_LOW_LATENCY_CHECK),
+    );
+    // SAFETY: Checkbox control accepts BM_SETCHECK.
+    unsafe {
+        SendMessageW(
+            low_latency_chk,
+            BM_SETCHECK,
+            usize::from(cfg.low_latency_url),
+            0,
+        );
+    }
     ui.edit(
         ID_URL_EDIT,
         "",

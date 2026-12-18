@@ -7,7 +7,9 @@ use parking_lot::Mutex;
 pub use crate::config::{
     LiveStatus, current_status, format_stop_summary, set_status_error, status_lock,
 };
-use crate::config::{PluginConfig, copy_to_clipboard, from_obs_settings, save_live_url};
+use crate::config::{
+    PluginConfig, StreamModeChoice, copy_to_clipboard, from_obs_settings, save_live_url,
+};
 use crate::obs_ffi::{
     self, EncoderPacket, LOG_ERROR, LOG_INFO, LOG_WARNING, OBS_OUTPUT_AUDIO, OBS_OUTPUT_AV,
     OBS_OUTPUT_CONNECT_FAILED, OBS_OUTPUT_DISCONNECTED, OBS_OUTPUT_ENCODED, ObsData, ObsEncoder,
@@ -371,41 +373,28 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
     *state.publisher.lock() = Some(handle);
     state.active.store(true, Ordering::Release);
 
-    let copied = copy_to_clipboard(&negotiated.public_url);
-    save_live_url(&negotiated.public_url);
+    let chosen_url = if state.config.mode != StreamModeChoice::LoopVideo
+        && state.config.low_latency_url
+        && !negotiated.direct_url.is_empty()
+    {
+        &negotiated.direct_url
+    } else {
+        &negotiated.public_url
+    };
+    let copied = copy_to_clipboard(chosen_url);
+    save_live_url(chosen_url);
     obs_ffi::log_msg(
         LOG_INFO,
         &format!("stream started at {} kbps", negotiated.granted_kbps),
     );
-
-    {
-        let mut status = status_lock().lock();
-        status.connecting = false;
-        status.active = true;
-        status.mode = state.config.mode;
-        status.stream_url = negotiated.public_url.clone();
-        status.requested_kbps = state.config.requested_kbps;
-        status.granted_kbps = negotiated.granted_kbps;
-        status.measured_kbps = 0;
-        status.viewers = 0;
-        status.peak_viewers = 0;
-        status.segments_sent = 0;
-        status.bytes_sent = 0;
-        status.dropped_segments = 0;
-        status.clamped = negotiated.clamped;
-        status.last_error.clear();
-        status.note = if negotiated.clamped {
-            format!(
-                "Live (limited to {} kbps){}",
-                negotiated.granted_kbps,
-                if copied { " - URL copied" } else { "" }
-            )
-        } else if copied {
-            "Live - Stream URL copied to clipboard".to_owned()
-        } else {
-            "Live".to_owned()
-        };
-    }
+    status_lock().lock().mark_started(
+        &state.config,
+        &negotiated.public_url,
+        &negotiated.direct_url,
+        negotiated.granted_kbps,
+        negotiated.clamped,
+        copied,
+    );
 
     // SAFETY: Encoders and network publisher are ready; begin receiving encoded packets.
     let started = unsafe { (obs.output_begin_data_capture)(state.output, flags) };
