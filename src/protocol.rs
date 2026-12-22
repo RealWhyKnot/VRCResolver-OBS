@@ -270,17 +270,38 @@ fn format_start_error(value: &Value) -> String {
             format!("Bitrate request denied: server currently allows up to {suggested} kbps.")
         }
         "bandwidth_tight" => {
-            "Server bandwidth is tight right now. Try Audio Only or a lower bitrate.".to_owned()
+            "Try Audio only or a lower bitrate while bandwidth is limited.".to_owned()
         }
-        "memory_tight" | "server_busy" => {
-            "Server is temporarily busy. Try again shortly.".to_owned()
-        }
-        "node_full" => "All stream slots are in use. Try again later.".to_owned(),
+        "memory_tight" | "server_busy" => "The server is busy right now.".to_owned(),
+        "node_full" => "All stream slots are in use.".to_owned(),
         "loop_not_found" => {
-            "Uploaded loop visual expired or not found. Click 'Upload Visual' again.".to_owned()
+            "Upload the video or image again to replace the expired loop.".to_owned()
         }
         other => format!("Server rejected stream: {other}"),
     }
+}
+
+thread_local! {
+    pub(crate) static START_CANCEL: std::cell::Cell<Option<oneshot::Receiver<()>>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn connect_output(
+    params: NegotiateParams,
+    on_event: Arc<dyn Fn(PublisherEvent) + Send + Sync>,
+) -> Option<Result<PublisherHandle, String>> {
+    let cancel = START_CANCEL.take();
+    runtime().block_on(async move {
+        let start = start_publisher(params, on_event);
+        if let Some(cancel) = cancel {
+            tokio::select! {
+                biased;
+                _=cancel => None,
+                result=start => Some(result),
+            }
+        } else {
+            Some(start.await)
+        }
+    })
 }
 
 pub async fn start_publisher(

@@ -1,23 +1,18 @@
 use std::ffi::c_void;
 
+use crate::config::{PluginConfig, StreamModeChoice};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::HFONT;
+use windows_sys::Win32::System::SystemServices::SS_NOPREFIX;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_RESETCONTENT,
-    CB_SETCURSEL, CBS_DROPDOWNLIST, CreateWindowExW, ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER,
-    ES_READONLY, GetDlgItem, SW_SHOWNORMAL, SendMessageW, WM_SETFONT, WS_BORDER, WS_CHILD,
-    WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
-};
-
-use crate::config::{LoopPresetChoice, PluginConfig, StreamModeChoice};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub(crate) const ID_SERVER_EDIT: i32 = 101;
-pub(crate) const ID_MODE_COMBO: i32 = 102;
+pub(crate) const ID_MODE_VIDEO: i32 = 102;
 pub(crate) const ID_ENCODER_COMBO: i32 = 103;
 pub(crate) const ID_LOOP_PATH_EDIT: i32 = 114;
 pub(crate) const ID_LOOP_BROWSE_BTN: i32 = 115;
@@ -36,6 +31,29 @@ pub(crate) const ID_STATUS_TEXT: i32 = 113;
 pub(crate) const ID_PATREON_BTN: i32 = 119;
 pub(crate) const ID_DISCLAIMER_TEXT: i32 = 120;
 pub(crate) const ID_LOW_LATENCY_CHECK: i32 = 121;
+
+pub(crate) const ID_MODE_LOOP: i32 = 122;
+pub(crate) const ID_MODE_AUDIO: i32 = 123;
+pub(crate) const ID_SETTINGS: i32 = 124;
+pub(crate) const ID_SAVE: i32 = 125;
+pub(crate) const ID_CANCEL: i32 = 126;
+pub(crate) const ID_SETTINGS_ERROR: i32 = 127;
+pub(crate) const ID_TITLE: i32 = 128;
+pub(crate) const ID_FILE_LABEL: i32 = 129;
+pub(crate) const ID_QUALITY_LABEL: i32 = 130;
+pub(crate) const ID_URL_LABEL: i32 = 131;
+pub(crate) const ID_POLICY_LABEL: i32 = 132;
+pub(crate) const ID_ENCODER_LABEL: i32 = 133;
+pub(crate) const ID_TARGET_LABEL: i32 = 134;
+pub(crate) const ID_MIN_LABEL: i32 = 135;
+pub(crate) const ID_SERVER_LABEL: i32 = 136;
+pub(crate) const ID_SETTINGS_TITLE: i32 = 137;
+pub(crate) const ID_LINK_HINT: i32 = 138;
+pub(crate) const ID_RULE: i32 = 139;
+pub(crate) const ID_RATE_HINT: i32 = 140;
+pub(crate) const ID_DEFAULTS: i32 = 141;
+pub(crate) const ID_CANCEL_PENDING: i32 = 142;
+pub(crate) const ID_MODE_BUTTONS: [i32; 3] = [ID_MODE_VIDEO, ID_MODE_LOOP, ID_MODE_AUDIO];
 
 pub(crate) const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
 pub(crate) const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
@@ -60,135 +78,13 @@ pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn bits(raw: i32) -> u32 {
-    u32::try_from(raw).unwrap_or(0)
-}
-
-fn apply_font(ctrl: HWND, font: HFONT) {
-    if !ctrl.is_null() && !font.is_null() {
-        // SAFETY: Valid child control and HFONT handle.
-        unsafe {
-            SendMessageW(ctrl, WM_SETFONT, font.expose_provenance(), 1);
-        }
-    }
-}
-
-struct UiBuilder {
-    parent: HWND,
-    hinst: *mut c_void,
-    font: HFONT,
-}
-
-impl UiBuilder {
-    fn child(
-        &self,
-        ex_style: u32,
-        class: &str,
-        text: &str,
-        style: u32,
-        rect: [i32; 4],
-        id: Option<i32>,
-    ) -> HWND {
-        let cls = wide(class);
-        let txt = wide(text);
-        let menu = id.map_or(std::ptr::null_mut(), |val| {
-            std::ptr::without_provenance_mut::<c_void>(usize::try_from(val).unwrap_or(0))
-        });
-        // SAFETY: Standard Win32 child control creation under live parent HWND.
-        unsafe {
-            let ctrl = CreateWindowExW(
-                ex_style,
-                cls.as_ptr(),
-                txt.as_ptr(),
-                WS_CHILD | WS_VISIBLE | style,
-                rect[0],
-                rect[1],
-                rect[2],
-                rect[3],
-                self.parent,
-                menu,
-                self.hinst,
-                std::ptr::null(),
-            );
-            apply_font(ctrl, self.font);
-            ctrl
-        }
-    }
-
-    fn label(&self, text: &str, rect: [i32; 4]) {
-        let _ = self.child(0, "STATIC", text, 0, rect, None);
-    }
-
-    fn edit(&self, id: i32, text: &str, style: u32, rect: [i32; 4]) {
-        let _ = self.child(
-            WS_EX_CLIENTEDGE,
-            "EDIT",
-            text,
-            WS_TABSTOP | style,
-            rect,
-            Some(id),
-        );
-    }
-
-    fn button(&self, id: i32, text: &str, style: i32, rect: [i32; 4]) {
-        let _ = self.child(0, "BUTTON", text, WS_TABSTOP | bits(style), rect, Some(id));
-    }
-
-    fn combo(&self, id: i32, extra_style: u32, rect: [i32; 4], items: &[&str], selected: usize) {
-        let ctrl = self.child(
-            0,
-            "COMBOBOX",
-            "",
-            WS_TABSTOP | bits(CBS_DROPDOWNLIST) | extra_style,
-            rect,
-            Some(id),
-        );
-        // SAFETY: Newly created COMBOBOX control accepts CB_ADDSTRING and CB_SETCURSEL.
-        unsafe {
-            SendMessageW(ctrl, CB_RESETCONTENT, 0, 0);
-            for item in items {
-                let text = wide(item);
-                SendMessageW(
-                    ctrl,
-                    CB_ADDSTRING,
-                    0,
-                    text.as_ptr().expose_provenance().cast_signed(),
-                );
-            }
-            if !items.is_empty() {
-                SendMessageW(ctrl, CB_SETCURSEL, selected, 0);
-            }
-        }
-    }
-}
-
-pub(crate) fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
-    // SAFETY: Valid parent window and dialog item id.
-    unsafe {
-        let ctrl = GetDlgItem(hwnd, id);
-        if !ctrl.is_null() {
-            EnableWindow(ctrl, i32::from(enabled));
-        }
-    }
-}
-
-pub(crate) fn sync_mode_controls(hwnd: HWND, mode: StreamModeChoice) {
-    set_ctrl_enabled(hwnd, ID_ENCODER_COMBO, mode == StreamModeChoice::Video);
-    let loop_on = mode == StreamModeChoice::LoopVideo;
-    set_ctrl_enabled(hwnd, ID_LOOP_PATH_EDIT, loop_on);
-    set_ctrl_enabled(hwnd, ID_LOOP_BROWSE_BTN, loop_on);
-    set_ctrl_enabled(hwnd, ID_LOOP_PRESET_COMBO, loop_on);
-    set_ctrl_enabled(hwnd, ID_LOOP_UPLOAD_BTN, loop_on);
-    set_ctrl_enabled(hwnd, ID_LOW_LATENCY_CHECK, !loop_on);
-}
-
 pub(crate) fn browse_loop_file(owner: HWND) -> Option<String> {
     let mut filter: Vec<u16> =
         "Videos & Posters (*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.webp)\0*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.jpeg;*.webp\0All Files (*.*)\0*.*\0\0"
             .encode_utf16()
             .collect();
-    let mut file_buf = vec![0u16; 1024];
-    let title = wide("Select Looping Video or Poster Image");
+    let mut file_buf = vec![0u16; 32768];
+    let title = wide("Choose a video or image");
     let mut ofn: OPENFILENAMEW = OPENFILENAMEW {
         lStructSize: u32::try_from(std::mem::size_of::<OPENFILENAMEW>()).unwrap_or(0),
         hwndOwner: owner,
@@ -227,214 +123,364 @@ pub(crate) fn browse_loop_file(owner: HWND) -> Option<String> {
     (!selected.is_empty()).then_some(selected)
 }
 
+pub(crate) const WIDTH: i32 = 552;
+const LEFT: i32 = 24;
+const CONTENT: i32 = WIDTH - 2 * LEFT;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Stream,
+    Settings,
+}
+
+pub(crate) fn mode_button(mode: StreamModeChoice) -> i32 {
+    match mode {
+        StreamModeChoice::Video => ID_MODE_VIDEO,
+        StreamModeChoice::LoopVideo => ID_MODE_LOOP,
+        StreamModeChoice::Audio => ID_MODE_AUDIO,
+    }
+}
+
+pub(crate) fn child(hwnd: HWND, id: i32) -> HWND {
+    // SAFETY: The window and its children live on the calling UI thread.
+    unsafe { GetDlgItem(hwnd, id) }
+}
+
+pub(crate) fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
+    let ctrl = child(hwnd, id);
+    // SAFETY: Only change the state of a child of the current window.
+    unsafe {
+        if !ctrl.is_null() && (IsWindowEnabled(ctrl) != 0) != enabled {
+            EnableWindow(ctrl, i32::from(enabled));
+        }
+    }
+}
+
+pub(crate) fn send(ctrl: HWND, message: u32, value: usize) -> isize {
+    // SAFETY: This helper sends only synchronous, integer-only control messages.
+    unsafe { SendMessageW(ctrl, message, value, 0) }
+}
+
+pub(crate) fn text(ctrl: HWND) -> String {
+    // SAFETY: The live control is queried on its owner thread and the length includes room for NUL.
+    unsafe {
+        let capacity = GetWindowTextLengthW(ctrl).saturating_add(1);
+        let mut buf = vec![0; usize::try_from(capacity).unwrap_or(1)];
+        let copied = GetWindowTextW(ctrl, buf.as_mut_ptr(), capacity);
+        String::from_utf16_lossy(&buf[..usize::try_from(copied).unwrap_or(0)])
+    }
+}
+
+pub(crate) fn set_text(hwnd: HWND, id: i32, value: &str) {
+    let ctrl = child(hwnd, id);
+    if text(ctrl) != value {
+        // SAFETY: The control synchronously copies a terminated UTF-16 string.
+        unsafe { SetWindowTextW(ctrl, wide(value).as_ptr()) };
+    }
+}
+
+pub(crate) fn set_checked(hwnd: HWND, id: i32, value: bool) {
+    send(child(hwnd, id), BM_SETCHECK, usize::from(value));
+}
+
+pub(crate) fn scale(value: i32, dpi: u32) -> i32 {
+    (value * i32::try_from(dpi).unwrap_or(96) + 48) / 96
+}
+
+struct Controls {
+    parent: HWND,
+    instance: *mut c_void,
+    font: HFONT,
+}
+
+impl Controls {
+    fn create(&self, id: i32, class: &str, label: &str, style: u32) -> HWND {
+        let menu = std::ptr::without_provenance_mut(usize::try_from(id).unwrap_or(0));
+        // SAFETY: The parent owns every child, and the font outlives the created controls.
+        unsafe {
+            let ctrl = CreateWindowExW(
+                0,
+                wide(class).as_ptr(),
+                wide(label).as_ptr(),
+                WS_CHILD | style,
+                0,
+                0,
+                0,
+                0,
+                self.parent,
+                menu,
+                self.instance,
+                std::ptr::null(),
+            );
+            SendMessageW(ctrl, WM_SETFONT, self.font.expose_provenance(), 0);
+            ctrl
+        }
+    }
+
+    fn label(&self, id: i32, label: &str) {
+        let group = if matches!(
+            id,
+            ID_TITLE
+                | ID_FILE_LABEL
+                | ID_STATUS_TEXT
+                | ID_URL_LABEL
+                | ID_POLICY_LABEL
+                | ID_SETTINGS_TITLE
+        ) {
+            WS_GROUP
+        } else {
+            0
+        };
+        self.create(id, "STATIC", label, SS_NOPREFIX | group);
+    }
+
+    fn button(&self, id: i32, label: &str) {
+        self.create(id, "BUTTON", label, WS_TABSTOP);
+    }
+
+    fn checkbox(&self, id: i32, label: &str, checked: bool) {
+        self.create(
+            id,
+            "BUTTON",
+            label,
+            WS_TABSTOP | BS_AUTOCHECKBOX.cast_unsigned(),
+        );
+        set_checked(self.parent, id, checked);
+    }
+
+    fn field(&self, id: i32, value: &str, style: i32) {
+        self.create(
+            id,
+            "EDIT",
+            value,
+            WS_TABSTOP | (ES_AUTOHSCROLL | style).cast_unsigned(),
+        );
+    }
+
+    fn combo(&self, id: i32, items: impl Iterator<Item = impl AsRef<str>>, selected: usize) {
+        let ctrl = self.create(
+            id,
+            "COMBOBOX",
+            "",
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST.cast_unsigned(),
+        );
+        for item in items {
+            let utf16 = wide(item.as_ref());
+            // SAFETY: This standard string combo copies the item before CB_ADDSTRING returns.
+            unsafe {
+                SendMessageW(
+                    ctrl,
+                    CB_ADDSTRING,
+                    0,
+                    utf16.as_ptr().expose_provenance().cast_signed(),
+                )
+            };
+        }
+        send(ctrl, CB_SETCURSEL, selected);
+    }
+
+    fn stream(&self, cfg: &PluginConfig) {
+        self.label(ID_TITLE, "Stream to VRChat");
+        self.button(ID_SETTINGS, "Settings");
+        for (id, label) in [
+            (ID_MODE_VIDEO, "Video + audio"),
+            (ID_MODE_LOOP, "Loop + live audio"),
+            (ID_MODE_AUDIO, "Audio only"),
+        ] {
+            let group = if id == ID_MODE_VIDEO { WS_GROUP } else { 0 };
+            self.create(
+                id,
+                "BUTTON",
+                label,
+                group | BS_AUTORADIOBUTTON.cast_unsigned(),
+            );
+        }
+        set_checked(self.parent, mode_button(cfg.mode), true);
+        self.label(ID_FILE_LABEL, "Video or image");
+        self.field(ID_LOOP_PATH_EDIT, &cfg.loop_file_path, 0);
+        self.button(ID_LOOP_BROWSE_BTN, "Browse…");
+        self.label(ID_QUALITY_LABEL, "Loop quality");
+        let preset = [
+            "Compact · 720p (~900 kbps)",
+            "Balanced · 1080p (~1.8 Mbps)",
+            "Still image (~150 kbps)",
+        ];
+        self.combo(
+            ID_LOOP_PRESET_COMBO,
+            preset.into_iter(),
+            usize::from(cfg.loop_preset.as_byte()),
+        );
+        self.button(ID_LOOP_UPLOAD_BTN, "Upload");
+        self.label(ID_LOOP_STATUS_TEXT, "");
+        self.label(ID_STATUS_TEXT, "Checking availability…");
+        self.label(ID_QUOTE_TEXT, "");
+        self.button(ID_START_STOP_BTN, "Start stream");
+        self.button(ID_CHECK_ROOM_BTN, "Check availability");
+        self.button(ID_COPY_URL_BTN, "Copy link");
+        self.button(ID_CANCEL_PENDING, "Cancel upload");
+        self.label(ID_URL_LABEL, "VRChat link");
+        self.checkbox(
+            ID_LOW_LATENCY_CHECK,
+            "Low latency (.ts)",
+            cfg.low_latency_url,
+        );
+        self.field(ID_URL_EDIT, "", ES_READONLY);
+        self.label(ID_LINK_HINT, "OBS copies this link when you go live.");
+        self.label(ID_RULE, "");
+        self.label(ID_POLICY_LABEL, "VRChat fair use");
+        self.button(ID_PATREON_BTN, "Support on Patreon ↗");
+        self.create(
+            ID_DISCLAIMER_TEXT,
+            "EDIT",
+            USAGE_DISCLAIMER,
+            WS_TABSTOP | (ES_MULTILINE | ES_READONLY).cast_unsigned(),
+        );
+        set_ctrl_enabled(self.parent, ID_COPY_URL_BTN, false);
+    }
+
+    fn settings(&self, cfg: &PluginConfig, encoders: &[(String, String)]) {
+        self.label(ID_SETTINGS_TITLE, "Stream settings");
+        self.button(ID_DEFAULTS, "Use defaults");
+        self.label(ID_ENCODER_LABEL, "Video encoder");
+        let selected = encoders
+            .iter()
+            .position(|(id, _)| id == &cfg.encoder_id)
+            .unwrap_or_default();
+        self.combo(
+            ID_ENCODER_COMBO,
+            encoders
+                .iter()
+                .map(|(_, label)| label.as_str())
+                .chain(encoders.is_empty().then_some("No H.264 encoder found")),
+            selected,
+        );
+        self.label(ID_TARGET_LABEL, "Target (kbps)");
+        self.field(ID_REQ_KBPS_EDIT, "", ES_NUMBER);
+        self.label(ID_MIN_LABEL, "Minimum (kbps)");
+        self.field(ID_MIN_KBPS_EDIT, "", ES_NUMBER);
+        self.checkbox(
+            ID_AUTO_STEP_CHECK,
+            "Adjust bitrate automatically",
+            cfg.auto_step_down,
+        );
+        self.label(ID_RATE_HINT, "");
+        self.label(ID_SERVER_LABEL, "Server URL");
+        self.field(ID_SERVER_EDIT, &cfg.server_url, 0);
+        self.label(ID_SETTINGS_ERROR, "");
+        self.button(ID_CANCEL, "Cancel");
+        self.button(ID_SAVE, "Save settings");
+    }
+}
+
 pub(crate) fn populate_controls(
     hwnd: HWND,
-    hinst: *mut c_void,
+    instance: *mut c_void,
     font: HFONT,
     cfg: &PluginConfig,
     encoders: &[(String, String)],
 ) {
-    let ui = UiBuilder {
+    let controls = Controls {
         parent: hwnd,
-        hinst,
+        instance,
         font,
     };
+    controls.stream(cfg);
+    controls.settings(cfg, encoders);
+    arrange(hwnd, 96, Page::Stream, cfg.mode);
+}
 
-    ui.label("Server URL:", [16, 16, 120, 20]);
-    ui.edit(
-        ID_SERVER_EDIT,
-        &cfg.server_url,
-        bits(ES_AUTOHSCROLL),
-        [140, 14, 374, 24],
-    );
-
-    ui.label("Stream Mode:", [16, 50, 120, 20]);
-    let mode_sel = match cfg.mode {
-        StreamModeChoice::Video => 0,
-        StreamModeChoice::LoopVideo => 1,
-        StreamModeChoice::Audio => 2,
+pub(crate) fn arrange(hwnd: HWND, dpi: u32, page: Page, mode: StreamModeChoice) -> i32 {
+    let main = page == Page::Stream;
+    let looping = mode == StreamModeChoice::LoopVideo;
+    let position = |id, show, [left, top, width, height]: [i32; 4]| {
+        let ctrl = child(hwnd, id);
+        // SAFETY: Each control is a child of hwnd, and placement never changes focus or tab order.
+        unsafe {
+            let extra = if matches!(id, ID_LOOP_PRESET_COMBO | ID_ENCODER_COMBO) {
+                160
+            } else {
+                0
+            };
+            SetWindowPos(
+                ctrl,
+                std::ptr::null_mut(),
+                scale(left, dpi),
+                scale(top, dpi),
+                scale(left + width, dpi) - scale(left, dpi),
+                scale(top + height + extra, dpi) - scale(top, dpi),
+                (if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW })
+                    | SWP_NOZORDER
+                    | SWP_NOACTIVATE,
+            );
+            if extra > 0 {
+                SendMessageW(
+                    ctrl,
+                    CB_SETITEMHEIGHT,
+                    usize::MAX,
+                    isize::try_from(scale(height, dpi) - 6).unwrap_or(30),
+                );
+            }
+        }
     };
-    ui.combo(
-        ID_MODE_COMBO,
-        0,
-        [140, 46, 374, 150],
-        &[
-            "Video + Audio (H.264 + AAC, 1,000 to 20,000 kbps)",
-            "Looping Video + Live Audio",
-            "Audio Only (AAC, 96 to 320 kbps)",
-        ],
-        mode_sel,
-    );
-
-    ui.label("Video Encoder:", [16, 84, 120, 20]);
-    let enc_labels: Vec<String> = encoders
-        .iter()
-        .map(|(id, display)| format!("{display} ({id})"))
-        .collect();
-    let enc_refs: Vec<&str> = enc_labels.iter().map(String::as_str).collect();
-    let enc_sel = encoders
-        .iter()
-        .position(|(id, _)| id == &cfg.encoder_id)
-        .unwrap_or(0);
-    ui.combo(
-        ID_ENCODER_COMBO,
-        WS_VSCROLL,
-        [140, 80, 374, 180],
-        &enc_refs,
-        enc_sel,
-    );
-
-    ui.label("Loop Visual:", [16, 118, 120, 20]);
-    ui.edit(
-        ID_LOOP_PATH_EDIT,
-        &cfg.loop_file_path,
-        bits(ES_AUTOHSCROLL),
-        [140, 114, 290, 24],
-    );
-    ui.button(
-        ID_LOOP_BROWSE_BTN,
-        "Browse…",
-        BS_PUSHBUTTON,
-        [436, 114, 78, 24],
-    );
-
-    ui.label("Loop Quality:", [16, 150, 120, 20]);
-    let preset_sel = match cfg.loop_preset {
-        LoopPresetChoice::Compact => 0,
-        LoopPresetChoice::Balanced => 1,
-        LoopPresetChoice::Poster => 2,
-    };
-    ui.combo(
-        ID_LOOP_PRESET_COMBO,
-        0,
-        [140, 146, 246, 120],
-        &[
-            "Compact 720p (~900 kbps)",
-            "Balanced 1080p ~1.8 Mbps",
-            "Static Poster (~150 kbps)",
-        ],
-        preset_sel,
-    );
-    ui.button(
-        ID_LOOP_UPLOAD_BTN,
-        "Upload Visual",
-        BS_PUSHBUTTON,
-        [394, 146, 120, 24],
-    );
-
-    let loop_hint = if !cfg.loop_summary.is_empty() {
-        cfg.loop_summary.as_str()
-    } else {
-        "Choose a video or image up to 50 MiB."
-    };
-    ui.edit(
-        ID_LOOP_STATUS_TEXT,
-        loop_hint,
-        bits(ES_AUTOHSCROLL) | bits(ES_READONLY),
-        [16, 176, 498, 22],
-    );
-
-    ui.label("Requested (kbps):", [16, 212, 120, 20]);
-    ui.edit(
-        ID_REQ_KBPS_EDIT,
-        &cfg.requested_kbps.to_string(),
-        bits(ES_NUMBER),
-        [140, 208, 130, 24],
-    );
-    ui.label("Min (kbps):", [286, 212, 82, 20]);
-    ui.edit(
-        ID_MIN_KBPS_EDIT,
-        &cfg.min_kbps.to_string(),
-        bits(ES_NUMBER),
-        [374, 208, 140, 24],
-    );
-
-    let chk = ui.child(
-        0,
-        "BUTTON",
-        "Adjust bitrate automatically",
-        WS_TABSTOP | bits(BS_AUTOCHECKBOX),
-        [16, 244, 345, 24],
-        Some(ID_AUTO_STEP_CHECK),
-    );
-    // SAFETY: Checkbox control accepts BM_SETCHECK.
-    unsafe {
-        SendMessageW(chk, BM_SETCHECK, usize::from(cfg.auto_step_down), 0);
+    position(ID_TITLE, main, [LEFT, 14, 360, 32]);
+    position(ID_SETTINGS, main, [424, 12, 104, 36]);
+    for (id, left) in ID_MODE_BUTTONS.into_iter().zip([LEFT, 196, 368]) {
+        position(id, main, [left, 64, 160, 40]);
     }
-    ui.button(
-        ID_CHECK_ROOM_BTN,
-        "Check Availability",
-        BS_PUSHBUTTON,
-        [374, 242, 140, 26],
-    );
+    let show_loop = main && looping;
+    position(ID_FILE_LABEL, show_loop, [LEFT, 128, 112, 24]);
+    position(ID_LOOP_PATH_EDIT, show_loop, [144, 120, 276, 36]);
+    position(ID_LOOP_BROWSE_BTN, show_loop, [428, 120, 100, 36]);
+    position(ID_QUALITY_LABEL, show_loop, [LEFT, 172, 112, 24]);
+    position(ID_LOOP_PRESET_COMBO, show_loop, [144, 164, 276, 36]);
+    position(ID_LOOP_UPLOAD_BTN, show_loop, [428, 164, 100, 36]);
+    position(ID_LOOP_STATUS_TEXT, show_loop, [LEFT, 208, CONTENT, 24]);
 
-    ui.label("Availability:", [16, 276, 200, 20]);
-    ui.edit(
-        ID_QUOTE_TEXT,
-        "Checking availability…",
-        bits(ES_MULTILINE) | bits(ES_READONLY) | WS_BORDER,
-        [16, 296, 498, 56],
-    );
-
-    ui.button(
-        ID_START_STOP_BTN,
-        "Start VRCResolver Stream",
-        BS_DEFPUSHBUTTON,
-        [16, 366, 340, 34],
-    );
-    ui.button(
-        ID_COPY_URL_BTN,
-        "Copy Stream URL",
-        BS_PUSHBUTTON,
-        [368, 366, 146, 34],
-    );
-
-    ui.label("VRChat Stream URL:", [16, 412, 160, 20]);
-    let low_latency_chk = ui.child(
-        0,
-        "BUTTON",
-        "Low-latency .ts (AVPro + Unity)",
-        WS_TABSTOP | bits(BS_AUTOCHECKBOX),
-        [274, 410, 240, 20],
-        Some(ID_LOW_LATENCY_CHECK),
-    );
-    // SAFETY: Checkbox control accepts BM_SETCHECK.
-    unsafe {
-        SendMessageW(
-            low_latency_chk,
-            BM_SETCHECK,
-            usize::from(cfg.low_latency_url),
-            0,
+    let row = if looping { 240 } else { 120 };
+    position(ID_STATUS_TEXT, main, [LEFT, row, CONTENT, 24]);
+    position(ID_QUOTE_TEXT, main, [LEFT, row + 24, CONTENT, 44]);
+    position(ID_START_STOP_BTN, main, [LEFT, row + 76, 280, 40]);
+    for id in [ID_CHECK_ROOM_BTN, ID_COPY_URL_BTN, ID_CANCEL_PENDING] {
+        position(
+            id,
+            main && id == ID_CHECK_ROOM_BTN,
+            [316, row + 76, 212, 40],
         );
     }
-    ui.edit(
-        ID_URL_EDIT,
-        "",
-        bits(ES_AUTOHSCROLL) | bits(ES_READONLY),
-        [16, 432, 498, 24],
+    position(ID_URL_LABEL, main, [LEFT, row + 140, 240, 24]);
+    position(
+        ID_LOW_LATENCY_CHECK,
+        main && !looping,
+        [380, row + 132, 148, 36],
     );
-
-    ui.label("Live Status:", [16, 468, 120, 20]);
-    ui.edit(
-        ID_STATUS_TEXT,
-        "Ready.",
-        bits(ES_MULTILINE) | bits(ES_READONLY) | WS_BORDER,
-        [16, 488, 498, 66],
-    );
-
-    ui.label("VRChat fair use", [16, 566, 200, 20]);
-    ui.button(
-        ID_PATREON_BTN,
-        "Support on Patreon",
-        BS_PUSHBUTTON,
-        [368, 562, 146, 24],
-    );
-    ui.edit(
+    position(ID_URL_EDIT, false, [LEFT, row + 172, CONTENT, 36]);
+    position(ID_LINK_HINT, main, [LEFT, row + 172, CONTENT, 36]);
+    position(ID_RULE, main, [LEFT, row + 223, CONTENT, 1]);
+    position(ID_POLICY_LABEL, main, [LEFT, row + 248, 264, 24]);
+    position(ID_PATREON_BTN, main, [360, row + 240, 168, 36]);
+    position(
         ID_DISCLAIMER_TEXT,
-        USAGE_DISCLAIMER,
-        bits(ES_MULTILINE) | bits(ES_READONLY) | WS_BORDER,
-        [16, 590, 498, 92],
+        main,
+        [LEFT - 4, row + 276, CONTENT + 8, 88],
     );
 
-    sync_mode_controls(hwnd, cfg.mode);
+    let video = mode == StreamModeChoice::Video;
+    let top = if video { 112 } else { 64 };
+    position(ID_SETTINGS_TITLE, !main, [LEFT, 18, 330, 32]);
+    position(ID_DEFAULTS, !main, [392, 16, 136, 36]);
+    for (show, label, field, row_top) in [
+        (video, ID_ENCODER_LABEL, ID_ENCODER_COMBO, 64),
+        (true, ID_TARGET_LABEL, ID_REQ_KBPS_EDIT, top),
+        (true, ID_MIN_LABEL, ID_MIN_KBPS_EDIT, top + 48),
+        (true, ID_SERVER_LABEL, ID_SERVER_EDIT, top + 176),
+    ] {
+        position(label, !main && show, [LEFT, row_top + 8, 144, 24]);
+        position(field, !main && show, [184, row_top, 344, 36]);
+    }
+    position(ID_RATE_HINT, !main, [184, top + 92, 344, 24]);
+    position(ID_AUTO_STEP_CHECK, !main, [184, top + 120, 344, 36]);
+    position(ID_SETTINGS_ERROR, !main, [LEFT, top + 222, CONTENT, 44]);
+    position(ID_CANCEL, !main, [272, top + 272, 104, 36]);
+    position(ID_SAVE, !main, [388, top + 272, 140, 36]);
+    if main { row + 376 } else { top + 332 }
 }

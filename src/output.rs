@@ -15,7 +15,7 @@ use crate::obs_ffi::{
     OBS_OUTPUT_CONNECT_FAILED, OBS_OUTPUT_DISCONNECTED, OBS_OUTPUT_ENCODED, ObsData, ObsEncoder,
     ObsEncoderType, ObsOutput, ObsOutputInfo,
 };
-use crate::protocol::{NegotiateParams, PublisherEvent, PublisherHandle, runtime, start_publisher};
+use crate::protocol::{NegotiateParams, PublisherEvent, PublisherHandle, connect_output};
 use crate::segmenter::{CaptureMode, Segmenter};
 use crate::ts_mux::AudioFormat;
 
@@ -290,8 +290,8 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
                 let mut status = status_lock().lock();
                 status.granted_kbps = max_kbps;
                 status.record_viewers(viewers);
-                status.note =
-                    format!("Adjusted to {max_kbps} kbps ({summary_reason}, {viewers} viewers)");
+                status.clamped = max_kbps < status.requested_kbps;
+                status.note = format!("Live (adjusted for {summary_reason})");
             }
             if auto_step_down {
                 let guard = output_ref.lock();
@@ -342,9 +342,13 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         loop_id,
     };
 
-    let handle = match runtime().block_on(start_publisher(params, on_event)) {
-        Ok(handle) => handle,
-        Err(err) => {
+    let handle = match connect_output(params, on_event) {
+        None => {
+            status_lock().lock().connecting = false;
+            return false;
+        }
+        Some(Ok(handle)) => handle,
+        Some(Err(err)) => {
             obs_ffi::log_msg(LOG_WARNING, &err);
             set_last_error(state.output, &err);
             set_status_error(err);

@@ -25,17 +25,10 @@ pub struct LoopUploadResponse {
 impl LoopUploadResponse {
     pub fn summary_line(&self) -> String {
         let secs = f64::from(u32::try_from(self.duration_ms).unwrap_or(u32::MAX)) / 1000.0;
-        let mb = f64::from(u32::try_from(self.total_bytes / 1_024).unwrap_or(u32::MAX)) / 1024.0;
-        let saved_pct = 100u32.saturating_sub(
-            self.bitrate_kbps
-                .saturating_mul(100)
-                .checked_div(8_000)
-                .unwrap_or(100),
-        );
-        let tag = if self.cached { " (cached)" } else { "" };
+        let state = if self.cached { "reused" } else { "ready" };
         format!(
-            "Ready{tag}: {}x{}, {:.1}s loop, {} kbps ({:.2} MB) - saves ~{}% vs 8 Mbps live video",
-            self.width, self.height, secs, self.bitrate_kbps, mb, saved_pct
+            "{secs:.1} s loop {state}  ·  {}×{}",
+            self.width, self.height
         )
     }
 }

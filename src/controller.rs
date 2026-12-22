@@ -13,7 +13,7 @@ struct ActiveSession {
     audio_encoder: *mut ObsEncoder,
 }
 
-// SAFETY: ActiveSession is only mutated from OBS main UI / shutdown callbacks under mutex protection.
+// SAFETY: The worker takes exclusive ownership of retained libobs references and returns them before UI access.
 unsafe impl Send for ActiveSession {}
 
 static SESSION: OnceLock<Mutex<Option<ActiveSession>>> = OnceLock::new();
@@ -26,7 +26,7 @@ fn release_session(session: &ActiveSession) {
     let Some(obs) = obs_ffi::api() else {
         return;
     };
-    // SAFETY: Handles were created by obs_*_create in start_stream and are released once here.
+    // SAFETY: Handles were created by obs_*_create in prepare and are released once here.
     unsafe {
         if !session.output.is_null() {
             if (obs.output_active)(session.output) {
@@ -63,7 +63,7 @@ pub fn is_streaming() -> bool {
 pub fn stop_stream() {
     let old = session_lock().lock().take();
     if let Some(session) = old {
-        release_session(&session);
+        drop(session);
         obs_ffi::log_msg(LOG_INFO, "stopped VRCResolver stream");
     }
 }
@@ -96,14 +96,13 @@ pub fn video_encoder_config(encoder_id: &str, bitrate_kbps: u32) -> VideoEncoder
     }
 }
 
-pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
+fn prepare(raw_config: PluginConfig) -> Result<ActiveSession, String> {
     let config = raw_config.sanitized();
     save_config(&config);
     stop_stream();
 
     if config.mode == StreamModeChoice::LoopVideo && config.loop_id.trim().is_empty() {
-        let message =
-            "Upload a looping video or image first (click Browse + Upload Visual).".to_owned();
+        let message = "Upload a video or image before starting the stream.".to_owned();
         set_status_error(message.clone());
         return Err(message);
     }
@@ -125,6 +124,11 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
         None
     };
 
+    let selected = if config.mode == StreamModeChoice::Video {
+        Some(choose_video_encoder(&config.encoder_id)?)
+    } else {
+        None
+    };
     // SAFETY: Every created obs_data_t / encoder / output handle is checked and released on error.
     unsafe {
         let out_settings: *mut ObsData = (obs.data_create)();
@@ -167,13 +171,19 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             return Err("Failed to create VRCResolver OBS output.".to_owned());
         }
 
-        let mut video_encoder: *mut ObsEncoder = std::ptr::null_mut();
-        if config.mode == StreamModeChoice::Video {
-            let chosen_enc = choose_video_encoder(&config.encoder_id)?;
+        let mut session = ActiveSession {
+            output,
+            video_encoder: std::ptr::null_mut(),
+            audio_encoder: std::ptr::null_mut(),
+        };
+        if let Some(chosen_enc) = selected {
             let c_enc_id = CString::new(chosen_enc.as_str())
                 .map_err(|err| format!("invalid encoder id: {err}"))?;
             let encoder_cfg = video_encoder_config(&chosen_enc, config.requested_kbps);
             let video_settings = (obs.data_create)();
+            if video_settings.is_null() {
+                return Err("Couldn’t create OBS video settings.".to_owned());
+            }
             for (key, value) in encoder_cfg.strings {
                 (obs.data_set_string)(video_settings, key.as_ptr(), value.as_ptr());
             }
@@ -183,21 +193,19 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             for (key, value) in encoder_cfg.bools {
                 (obs.data_set_bool)(video_settings, key.as_ptr(), value);
             }
-            video_encoder = (obs.video_encoder_create)(
+            session.video_encoder = (obs.video_encoder_create)(
                 c_enc_id.as_ptr(),
                 c"vrcresolver_h264".as_ptr(),
                 video_settings,
                 std::ptr::null_mut(),
             );
             (obs.data_release)(video_settings);
+            let video_encoder = session.video_encoder;
             if video_encoder.is_null() {
-                (obs.output_release)(output);
                 return Err(format!("Failed to create video encoder '{chosen_enc}'."));
             }
             let video_ctx = (obs.get_video)();
             if video_ctx.is_null() {
-                (obs.encoder_release)(video_encoder);
-                (obs.output_release)(output);
                 return Err("OBS video context is not active.".to_owned());
             }
             (obs.encoder_set_video)(video_encoder, video_ctx);
@@ -211,12 +219,15 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             }
         };
         let audio_settings = (obs.data_create)();
+        if audio_settings.is_null() {
+            return Err("Couldn’t create OBS audio settings.".to_owned());
+        }
         (obs.data_set_int)(
             audio_settings,
             c"bitrate".as_ptr(),
             i64::from(audio_bitrate),
         );
-        let audio_encoder = (obs.audio_encoder_create)(
+        session.audio_encoder = (obs.audio_encoder_create)(
             c"ffmpeg_aac".as_ptr(),
             c"vrcresolver_aac".as_ptr(),
             audio_settings,
@@ -224,50 +235,111 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
             std::ptr::null_mut(),
         );
         (obs.data_release)(audio_settings);
+        let audio_encoder = session.audio_encoder;
         if audio_encoder.is_null() {
-            if !video_encoder.is_null() {
-                (obs.encoder_release)(video_encoder);
-            }
-            (obs.output_release)(output);
             return Err("Failed to create OBS AAC audio encoder (ffmpeg_aac).".to_owned());
         }
         let audio_ctx = (obs.get_audio)();
         if audio_ctx.is_null() {
-            (obs.encoder_release)(audio_encoder);
-            if !video_encoder.is_null() {
-                (obs.encoder_release)(video_encoder);
-            }
-            (obs.output_release)(output);
             return Err("OBS audio context is not active.".to_owned());
         }
         (obs.encoder_set_audio)(audio_encoder, audio_ctx);
         (obs.output_set_audio_encoder)(output, audio_encoder, 0);
 
-        let started = (obs.output_start)(output);
-        if !started {
-            (obs.output_release)(output);
-            if !video_encoder.is_null() {
-                (obs.encoder_release)(video_encoder);
-            }
-            (obs.encoder_release)(audio_encoder);
-            let existing = crate::output::current_status().last_error;
-            let message = if existing.is_empty() {
-                "Failed to start VRCResolver output.".to_owned()
-            } else {
-                existing
-            };
-            obs_ffi::log_msg(LOG_ERROR, &message);
-            set_status_error(message.clone());
-            return Err(message);
-        }
-
-        *session_lock().lock() = Some(ActiveSession {
-            output,
-            video_encoder,
-            audio_encoder,
-        });
+        Ok(session)
     }
+}
+
+impl ActiveSession {
+    fn start(self) -> Result<Self, String> {
+        let obs = obs_ffi::api().ok_or("libobs API unavailable")?;
+        // SAFETY: This session exclusively owns the retained output until startup returns.
+        if unsafe { (obs.output_start)(self.output) } {
+            return Ok(self);
+        }
+        let existing = crate::output::current_status().last_error;
+        let message = if existing.is_empty() {
+            "Failed to start VRCResolver output.".to_owned()
+        } else {
+            existing
+        };
+        Err(message)
+    }
+}
+
+impl Drop for ActiveSession {
+    fn drop(&mut self) {
+        release_session(self);
+    }
+}
+
+pub fn start_stream(config: PluginConfig) -> Result<(), String> {
+    let session = prepare(config)?.start().inspect_err(|error| {
+        obs_ffi::log_msg(LOG_ERROR, error);
+        set_status_error(error.clone());
+    })?;
+    *session_lock().lock() = Some(session);
     Ok(())
+}
+
+pub(crate) struct PendingStart {
+    worker: Option<std::thread::JoinHandle<Result<ActiveSession, String>>>,
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl PendingStart {
+    pub(crate) fn begin(config: PluginConfig) -> Result<Self, String> {
+        let session = prepare(config)?;
+        let (abort, signal) = tokio::sync::oneshot::channel();
+        let worker = std::thread::Builder::new()
+            .name("vrcr-obs-start".to_owned())
+            .spawn(move || {
+                crate::protocol::START_CANCEL.set(Some(signal));
+                session.start()
+            })
+            .map_err(|error| format!("Couldn’t start the OBS connection ({error})."))?;
+        Ok(Self {
+            worker: Some(worker),
+            cancel: Some(abort),
+        })
+    }
+
+    pub(crate) fn cancel(&mut self) {
+        if let Some(signal) = self.cancel.take() {
+            let _ = signal.send(());
+        }
+    }
+
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|signal| !signal.is_closed())
+    }
+
+    pub(crate) fn finish(&mut self) -> Option<Result<(), String>> {
+        if !self.worker.as_ref()?.is_finished() {
+            return None;
+        }
+        let result = self
+            .worker
+            .take()?
+            .join()
+            .unwrap_or_else(|_| Err("Connection interrupted.".to_owned()));
+        if self.cancel.is_none() {
+            drop(result);
+            return Some(Ok(()));
+        }
+        Some(result.map(|session| *session_lock().lock() = Some(session)))
+    }
+}
+
+impl Drop for PendingStart {
+    fn drop(&mut self) {
+        self.cancel();
+        if let Some(worker) = self.worker.take() {
+            drop(worker.join());
+        }
+    }
 }
 
 fn choose_video_encoder(preferred: &str) -> Result<String, String> {

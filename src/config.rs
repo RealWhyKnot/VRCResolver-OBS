@@ -3,10 +3,12 @@ use std::sync::OnceLock;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE};
 
 const CF_UNICODETEXT: u32 = 13;
 
@@ -27,6 +29,7 @@ pub struct LiveStatus {
     pub bytes_sent: u64,
     pub dropped_segments: u64,
     pub clamped: bool,
+    pub link_copied: bool,
     pub note: String,
     pub last_error: String,
 }
@@ -65,17 +68,8 @@ impl LiveStatus {
         self.dropped_segments = 0;
         self.clamped = stream.clamped;
         self.last_error.clear();
-        self.note = if stream.clamped {
-            format!(
-                "Live (limited to {} kbps){}",
-                stream.granted_kbps,
-                if copied { " - URL copied" } else { "" }
-            )
-        } else if copied {
-            "Live - Stream URL copied to clipboard".to_owned()
-        } else {
-            "Live".to_owned()
-        };
+        self.link_copied = copied;
+        "Live".clone_into(&mut self.note);
     }
 }
 
@@ -221,13 +215,32 @@ impl Default for PluginConfig {
     }
 }
 
+pub(crate) fn server_address(raw: &str) -> Option<String> {
+    let mut url = url::Url::parse(raw.trim()).ok()?;
+    if !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    match url.scheme() {
+        "https" | "http" => {}
+        "wss" => url.set_scheme("https").ok()?,
+        "ws" => url.set_scheme("http").ok()?,
+        _ => return None,
+    }
+    Some(url.as_str().trim_end_matches('/').to_owned())
+}
+
 impl PluginConfig {
     pub fn sanitized(mut self) -> Self {
         let trimmed = self.server_url.trim().trim_end_matches('/').to_owned();
         self.server_url = if trimmed.is_empty() {
             "https://vrcresolver.com".to_owned()
         } else {
-            trimmed
+            server_address(&trimmed).unwrap_or(trimmed)
         };
         let floor = self.mode.min_allowed_kbps();
         let ceil = self.mode.max_allowed_kbps();
@@ -263,10 +276,12 @@ pub fn load_config() -> PluginConfig {
 }
 
 pub fn save_config(config: &PluginConfig) {
-    let path = config_path();
-    if let Ok(json) = serde_json::to_string_pretty(config) {
-        let _ = write_atomic(&path, json.as_bytes());
-    }
+    let _ = try_save_config(config);
+}
+
+pub(crate) fn try_save_config(config: &PluginConfig) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(config)?;
+    write_atomic(&config_path(), &json)
 }
 
 pub fn save_live_url(url: &str) {
@@ -280,36 +295,56 @@ fn write_atomic(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)?;
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 pub fn copy_to_clipboard(text: &str) -> bool {
+    if text.is_empty() || text.contains('\0') {
+        return false;
+    }
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let byte_len = wide.len().saturating_mul(std::mem::size_of::<u16>());
-    // SAFETY: Win32 clipboard sequence allocates GMEM_MOVEABLE UTF-16 memory and transfers ownership on success.
+    let byte_len = std::mem::size_of_val(wide.as_slice());
+    // SAFETY: The message-only owner lives through CloseClipboard. Only successful SetClipboardData transfers the movable allocation.
     unsafe {
-        if OpenClipboard(std::ptr::null_mut()) == 0 {
-            return false;
-        }
-        let _ = EmptyClipboard();
         let mem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
         if mem.is_null() {
-            let _ = CloseClipboard();
             return false;
         }
         let ptr = GlobalLock(mem);
         if ptr.is_null() {
-            let _ = CloseClipboard();
+            GlobalFree(mem);
             return false;
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr().cast::<u8>(), ptr.cast::<u8>(), byte_len);
-        let _ = GlobalUnlock(mem);
-        let ok = !SetClipboardData(CF_UNICODETEXT, mem).is_null();
-        let _ = CloseClipboard();
-        ok
+        GlobalUnlock(mem);
+        let owner = CreateWindowExW(
+            0,
+            windows_sys::core::w!("STATIC"),
+            std::ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        );
+        let mut copied = false;
+        if !owner.is_null() {
+            if OpenClipboard(owner) != 0 {
+                copied = EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT, mem).is_null();
+                CloseClipboard();
+            }
+            DestroyWindow(owner);
+        }
+        if !copied {
+            GlobalFree(mem);
+        }
+        copied
     }
 }
 
