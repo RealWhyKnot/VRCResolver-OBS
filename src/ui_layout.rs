@@ -1,6 +1,6 @@
 use std::ffi::c_void;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::HFONT;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
@@ -10,37 +10,37 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_RESETCONTENT,
     CB_SETCURSEL, CBS_DROPDOWNLIST, CreateWindowExW, ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER,
-    ES_READONLY, GetDlgItem, HMENU, SW_SHOWNORMAL, SendMessageW, WM_SETFONT, WS_BORDER, WS_CHILD,
+    ES_READONLY, GetDlgItem, SW_SHOWNORMAL, SendMessageW, WM_SETFONT, WS_BORDER, WS_CHILD,
     WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::config::{LoopPresetChoice, PluginConfig, StreamModeChoice};
 
-pub const ID_SERVER_EDIT: i32 = 101;
-pub const ID_MODE_COMBO: i32 = 102;
-pub const ID_ENCODER_COMBO: i32 = 103;
-pub const ID_LOOP_PATH_EDIT: i32 = 114;
-pub const ID_LOOP_BROWSE_BTN: i32 = 115;
-pub const ID_LOOP_PRESET_COMBO: i32 = 116;
-pub const ID_LOOP_UPLOAD_BTN: i32 = 117;
-pub const ID_LOOP_STATUS_TEXT: i32 = 118;
-pub const ID_REQ_KBPS_EDIT: i32 = 104;
-pub const ID_MIN_KBPS_EDIT: i32 = 105;
-pub const ID_AUTO_STEP_CHECK: i32 = 107;
-pub const ID_CHECK_ROOM_BTN: i32 = 108;
-pub const ID_QUOTE_TEXT: i32 = 109;
-pub const ID_START_STOP_BTN: i32 = 110;
-pub const ID_COPY_URL_BTN: i32 = 111;
-pub const ID_URL_EDIT: i32 = 112;
-pub const ID_STATUS_TEXT: i32 = 113;
-pub const ID_PATREON_BTN: i32 = 119;
-pub const ID_DISCLAIMER_TEXT: i32 = 120;
-pub const ID_LOW_LATENCY_CHECK: i32 = 121;
+pub(crate) const ID_SERVER_EDIT: i32 = 101;
+pub(crate) const ID_MODE_COMBO: i32 = 102;
+pub(crate) const ID_ENCODER_COMBO: i32 = 103;
+pub(crate) const ID_LOOP_PATH_EDIT: i32 = 114;
+pub(crate) const ID_LOOP_BROWSE_BTN: i32 = 115;
+pub(crate) const ID_LOOP_PRESET_COMBO: i32 = 116;
+pub(crate) const ID_LOOP_UPLOAD_BTN: i32 = 117;
+pub(crate) const ID_LOOP_STATUS_TEXT: i32 = 118;
+pub(crate) const ID_REQ_KBPS_EDIT: i32 = 104;
+pub(crate) const ID_MIN_KBPS_EDIT: i32 = 105;
+pub(crate) const ID_AUTO_STEP_CHECK: i32 = 107;
+pub(crate) const ID_CHECK_ROOM_BTN: i32 = 108;
+pub(crate) const ID_QUOTE_TEXT: i32 = 109;
+pub(crate) const ID_START_STOP_BTN: i32 = 110;
+pub(crate) const ID_COPY_URL_BTN: i32 = 111;
+pub(crate) const ID_URL_EDIT: i32 = 112;
+pub(crate) const ID_STATUS_TEXT: i32 = 113;
+pub(crate) const ID_PATREON_BTN: i32 = 119;
+pub(crate) const ID_DISCLAIMER_TEXT: i32 = 120;
+pub(crate) const ID_LOW_LATENCY_CHECK: i32 = 121;
 
-pub const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
-pub const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
+pub(crate) const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
+pub(crate) const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
 
-pub fn open_external_url(hwnd: HWND, url: &str) {
+pub(crate) fn open_external_url(hwnd: HWND, url: &str) {
     let verb = wide("open");
     let target = wide(url);
     // SAFETY: Standard ShellExecuteW call with NUL-terminated UTF-16 verb and URL.
@@ -56,7 +56,7 @@ pub fn open_external_url(hwnd: HWND, url: &str) {
     }
 }
 
-pub fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -68,7 +68,7 @@ fn apply_font(ctrl: HWND, font: HFONT) {
     if !ctrl.is_null() && !font.is_null() {
         // SAFETY: Valid child control and HFONT handle.
         unsafe {
-            SendMessageW(ctrl, WM_SETFONT, font as WPARAM, 1);
+            SendMessageW(ctrl, WM_SETFONT, font.expose_provenance(), 1);
         }
     }
 }
@@ -91,7 +91,9 @@ impl UiBuilder {
     ) -> HWND {
         let cls = wide(class);
         let txt = wide(text);
-        let menu = id.map_or(std::ptr::null_mut(), |val| val as isize as HMENU);
+        let menu = id.map_or(std::ptr::null_mut(), |val| {
+            std::ptr::without_provenance_mut::<c_void>(usize::try_from(val).unwrap_or(0))
+        });
         // SAFETY: Standard Win32 child control creation under live parent HWND.
         unsafe {
             let ctrl = CreateWindowExW(
@@ -146,7 +148,12 @@ impl UiBuilder {
             SendMessageW(ctrl, CB_RESETCONTENT, 0, 0);
             for item in items {
                 let text = wide(item);
-                SendMessageW(ctrl, CB_ADDSTRING, 0, text.as_ptr() as LPARAM);
+                SendMessageW(
+                    ctrl,
+                    CB_ADDSTRING,
+                    0,
+                    text.as_ptr().expose_provenance().cast_signed(),
+                );
             }
             if !items.is_empty() {
                 SendMessageW(ctrl, CB_SETCURSEL, selected, 0);
@@ -155,7 +162,7 @@ impl UiBuilder {
     }
 }
 
-pub fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
+pub(crate) fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
     // SAFETY: Valid parent window and dialog item id.
     unsafe {
         let ctrl = GetDlgItem(hwnd, id);
@@ -165,7 +172,7 @@ pub fn set_ctrl_enabled(hwnd: HWND, id: i32, enabled: bool) {
     }
 }
 
-pub fn sync_mode_controls(hwnd: HWND, mode: StreamModeChoice) {
+pub(crate) fn sync_mode_controls(hwnd: HWND, mode: StreamModeChoice) {
     set_ctrl_enabled(hwnd, ID_ENCODER_COMBO, mode == StreamModeChoice::Video);
     let loop_on = mode == StreamModeChoice::LoopVideo;
     set_ctrl_enabled(hwnd, ID_LOOP_PATH_EDIT, loop_on);
@@ -175,7 +182,7 @@ pub fn sync_mode_controls(hwnd: HWND, mode: StreamModeChoice) {
     set_ctrl_enabled(hwnd, ID_LOW_LATENCY_CHECK, !loop_on);
 }
 
-pub fn browse_loop_file(owner: HWND) -> Option<String> {
+pub(crate) fn browse_loop_file(owner: HWND) -> Option<String> {
     let mut filter: Vec<u16> =
         "Videos & Posters (*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.webp)\0*.mp4;*.webm;*.mov;*.mkv;*.gif;*.png;*.jpg;*.jpeg;*.webp\0All Files (*.*)\0*.*\0\0"
             .encode_utf16()
@@ -220,7 +227,7 @@ pub fn browse_loop_file(owner: HWND) -> Option<String> {
     (!selected.is_empty()).then_some(selected)
 }
 
-pub fn populate_controls(
+pub(crate) fn populate_controls(
     hwnd: HWND,
     hinst: *mut c_void,
     font: HFONT,

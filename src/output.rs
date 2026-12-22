@@ -247,7 +247,7 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         status.note = "Checking available bandwidth…".to_owned();
     }
 
-    *state.output_ref.lock() = Some(state.output as usize);
+    *state.output_ref.lock() = Some(state.output.expose_provenance());
     state.peak_viewers.store(0, Ordering::Release);
     let output_ref = Arc::clone(&state.output_ref);
     let peak_viewers = Arc::clone(&state.peak_viewers);
@@ -296,13 +296,16 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
             if auto_step_down {
                 let guard = output_ref.lock();
                 if let Some(addr) = *guard {
-                    apply_output_bitrate(addr as *mut ObsOutput, audio_only, max_kbps);
+                    apply_output_bitrate(
+                        std::ptr::with_exposed_provenance_mut(addr),
+                        audio_only,
+                        max_kbps,
+                    );
                 }
             }
         }
         PublisherEvent::Reconnected => {
-            let mut status = status_lock().lock();
-            status.note = "Reconnected to server".to_owned();
+            status_lock().lock().note = "Reconnected to server".to_owned();
             obs_ffi::log_msg(LOG_INFO, "reconnected to VRCResolver mesh");
         }
         PublisherEvent::Error { message } => {
@@ -316,7 +319,10 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
             if let (Some(addr), Some(obs_api)) = (*guard, obs_ffi::api()) {
                 // SAFETY: output_ref lock guarantees ObsOutput is still live and unstopped.
                 unsafe {
-                    (obs_api.output_signal_stop)(addr as *mut ObsOutput, OBS_OUTPUT_DISCONNECTED);
+                    (obs_api.output_signal_stop)(
+                        std::ptr::with_exposed_provenance_mut(addr),
+                        OBS_OUTPUT_DISCONNECTED,
+                    );
                 }
             }
         }
@@ -387,14 +393,9 @@ unsafe extern "C" fn start_output(data: *mut c_void) -> bool {
         LOG_INFO,
         &format!("stream started at {} kbps", negotiated.granted_kbps),
     );
-    status_lock().lock().mark_started(
-        &state.config,
-        &negotiated.public_url,
-        &negotiated.direct_url,
-        negotiated.granted_kbps,
-        negotiated.clamped,
-        copied,
-    );
+    status_lock()
+        .lock()
+        .mark_started(&state.config, &negotiated, copied);
 
     // SAFETY: Encoders and network publisher are ready; begin receiving encoded packets.
     let started = unsafe { (obs.output_begin_data_capture)(state.output, flags) };
@@ -449,6 +450,7 @@ unsafe extern "C" fn stop_output(data: *mut c_void, _ts: u64) {
             .peak_viewers
             .load(Ordering::Acquire)
             .max(status.peak_viewers);
+        drop(status);
         (segments, dropped, bytes, peak_viewers)
     };
     if was_active {

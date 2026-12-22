@@ -22,7 +22,7 @@ fn session_lock() -> &'static Mutex<Option<ActiveSession>> {
     SESSION.get_or_init(|| Mutex::new(None))
 }
 
-fn release_session(session: ActiveSession) {
+fn release_session(session: &ActiveSession) {
     let Some(obs) = obs_ffi::api() else {
         return;
     };
@@ -55,13 +55,15 @@ pub fn is_streaming() -> bool {
         return false;
     }
     // SAFETY: active.output is retained while stored inside SESSION.
-    unsafe { (obs.output_active)(active.output) }
+    let streaming = unsafe { (obs.output_active)(active.output) };
+    drop(guard);
+    streaming
 }
 
 pub fn stop_stream() {
     let old = session_lock().lock().take();
     if let Some(session) = old {
-        release_session(session);
+        release_session(&session);
         obs_ffi::log_msg(LOG_INFO, "stopped VRCResolver stream");
     }
 }
@@ -114,11 +116,11 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
         StreamModeChoice::Video => VIDEO_OUTPUT_ID,
         StreamModeChoice::LoopVideo | StreamModeChoice::Audio => AUDIO_OUTPUT_ID,
     };
-    let c_output_id = CString::new(output_id).map_err(|_| "invalid output id".to_owned())?;
-    let c_server =
-        CString::new(config.server_url.as_str()).map_err(|_| "invalid server URL".to_owned())?;
+    let c_output_id = CString::new(output_id).map_err(|err| format!("invalid output id: {err}"))?;
+    let c_server = CString::new(config.server_url.as_str())
+        .map_err(|err| format!("invalid server URL: {err}"))?;
     let c_loop_id = if config.mode == StreamModeChoice::LoopVideo {
-        Some(CString::new(config.loop_id.trim()).map_err(|_| "invalid loop id".to_owned())?)
+        Some(CString::new(config.loop_id.trim()).map_err(|err| format!("invalid loop id: {err}"))?)
     } else {
         None
     };
@@ -168,8 +170,8 @@ pub fn start_stream(raw_config: PluginConfig) -> Result<(), String> {
         let mut video_encoder: *mut ObsEncoder = std::ptr::null_mut();
         if config.mode == StreamModeChoice::Video {
             let chosen_enc = choose_video_encoder(&config.encoder_id)?;
-            let c_enc_id =
-                CString::new(chosen_enc.as_str()).map_err(|_| "invalid encoder id".to_owned())?;
+            let c_enc_id = CString::new(chosen_enc.as_str())
+                .map_err(|err| format!("invalid encoder id: {err}"))?;
             let encoder_cfg = video_encoder_config(&chosen_enc, config.requested_kbps);
             let video_settings = (obs.data_create)();
             for (key, value) in encoder_cfg.strings {

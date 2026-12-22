@@ -2,6 +2,7 @@
 name = "vrcresolver_obs"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
 publish = false
 license = "GPL-3.0-or-later"
 authors = ["WhyKnot"]
@@ -36,6 +37,43 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[lints.rust]
+unknown_lints = "deny"
+unreachable_pub = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+undocumented_unsafe_blocks = "deny"
+unnecessary_safety_comment = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+self_named_module_files = "deny"
+ref_option = "deny"
+needless_pass_by_value = "deny"
+fn_params_excessive_bools = "deny"
+clone_on_ref_ptr = "deny"
+redundant_clone = "deny"
+match_wildcard_for_single_variants = "deny"
+min_ident_chars = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
+cast_precision_loss = "deny"
+as_conversions = "deny"
+map_err_ignore = "deny"
+format_push_string = "deny"
+needless_collect = "deny"
+significant_drop_tightening = "deny"
+manual_assert_eq = "deny"
+assert_is_empty = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
 
 [profile.release]
 lto = "thin"

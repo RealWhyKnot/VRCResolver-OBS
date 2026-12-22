@@ -251,7 +251,7 @@ async fn open_mesh_socket(
         tokio_tungstenite::connect_async(request),
     )
     .await
-    .map_err(|_| "timed out connecting to server".to_owned())?
+    .map_err(|err| format!("timed out connecting to server: {err}"))?
     .map_err(|err| format!("WebSocket connect failed: {err}"))?;
     Ok(connected.0)
 }
@@ -325,7 +325,7 @@ pub async fn start_publisher(
         Err("connection closed before stream_ready".to_owned())
     })
     .await
-    .map_err(|_| "timed out waiting for stream_ready".to_owned())??;
+    .map_err(|err| format!("timed out waiting for stream_ready: {err}"))??;
 
     let stream_id = ready
         .get("stream_id")

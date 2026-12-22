@@ -1,6 +1,6 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use parking_lot::Mutex;
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -40,16 +40,18 @@ const COLOR_BG: COLORREF = 0x0024_1F1E;
 const COLOR_EDIT_BG: COLORREF = 0x0030_2A28;
 const COLOR_TEXT: COLORREF = 0x00F0_ECEA;
 
+#[derive(Default)]
 struct LoopState {
     loop_id: String,
     summary: String,
 }
 
+#[derive(Default)]
 struct UiGlobals {
-    hwnd: AtomicIsize,
-    font: AtomicIsize,
-    bg_brush: AtomicIsize,
-    edit_brush: AtomicIsize,
+    hwnd: AtomicPtr<c_void>,
+    font: AtomicPtr<c_void>,
+    bg_brush: AtomicPtr<c_void>,
+    edit_brush: AtomicPtr<c_void>,
     action_busy: AtomicBool,
     upload_busy: AtomicBool,
     class_registered: Mutex<bool>,
@@ -64,24 +66,7 @@ struct UiGlobals {
 static UI: OnceLock<UiGlobals> = OnceLock::new();
 
 fn ui_globals() -> &'static UiGlobals {
-    UI.get_or_init(|| UiGlobals {
-        hwnd: AtomicIsize::new(0),
-        font: AtomicIsize::new(0),
-        bg_brush: AtomicIsize::new(0),
-        edit_brush: AtomicIsize::new(0),
-        action_busy: AtomicBool::new(false),
-        upload_busy: AtomicBool::new(false),
-        class_registered: Mutex::new(false),
-        encoders: Mutex::new(Vec::new()),
-        pending_quote: Mutex::new(None),
-        pending_loop_msg: Mutex::new(None),
-        loop_state: Mutex::new(LoopState {
-            loop_id: String::new(),
-            summary: String::new(),
-        }),
-        last_url_shown: Mutex::new(String::new()),
-        last_status_shown: Mutex::new(String::new()),
-    })
+    UI.get_or_init(UiGlobals::default)
 }
 
 fn set_ctrl_text(hwnd: HWND, id: i32, text: &str) {
@@ -407,22 +392,30 @@ unsafe extern "system" fn wnd_proc(
             0
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
-            let hdc = wparam as *mut c_void;
+            let hdc = std::ptr::with_exposed_provenance_mut(wparam);
             // SAFETY: Win32 sends a valid HDC in wparam for WM_CTLCOLOR*.
             unsafe {
                 SetTextColor(hdc, COLOR_TEXT);
                 SetBkColor(hdc, COLOR_BG);
             }
-            ui_globals().bg_brush.load(Ordering::Acquire) as LRESULT
+            ui_globals()
+                .bg_brush
+                .load(Ordering::Acquire)
+                .expose_provenance()
+                .cast_signed()
         }
         WM_CTLCOLOREDIT => {
-            let hdc = wparam as *mut c_void;
+            let hdc = std::ptr::with_exposed_provenance_mut(wparam);
             // SAFETY: Win32 sends a valid HDC in wparam for WM_CTLCOLOREDIT.
             unsafe {
                 SetTextColor(hdc, COLOR_TEXT);
                 SetBkColor(hdc, COLOR_EDIT_BG);
             }
-            ui_globals().edit_brush.load(Ordering::Acquire) as LRESULT
+            ui_globals()
+                .edit_brush
+                .load(Ordering::Acquire)
+                .expose_provenance()
+                .cast_signed()
         }
         WM_CLOSE => {
             // SAFETY: Hide the tool window on close so background streaming continues undisturbed.
@@ -436,7 +429,9 @@ unsafe extern "system" fn wnd_proc(
             unsafe {
                 KillTimer(hwnd, TIMER_REFRESH_ID);
             }
-            ui_globals().hwnd.store(0, Ordering::Release);
+            ui_globals()
+                .hwnd
+                .store(std::ptr::null_mut(), Ordering::Release);
             0
         }
         _ => {
@@ -449,8 +444,8 @@ unsafe extern "system" fn wnd_proc(
 pub fn show_control_window() {
     let globals = ui_globals();
     let existing = globals.hwnd.load(Ordering::Acquire);
-    if existing != 0 {
-        let hwnd = existing as HWND;
+    if !existing.is_null() {
+        let hwnd = existing;
         // SAFETY: Stored HWND is cleared in WM_DESTROY before becoming invalid.
         unsafe {
             ShowWindow(hwnd, SW_SHOW);
@@ -470,7 +465,9 @@ pub fn show_control_window() {
     // SAFETY: Called on OBS main UI thread from Tools menu callback.
     unsafe {
         let hinst = if !owner.is_null() {
-            GetWindowLongPtrW(owner, GWLP_HINSTANCE) as *mut c_void
+            std::ptr::with_exposed_provenance_mut(
+                GetWindowLongPtrW(owner, GWLP_HINSTANCE).cast_unsigned(),
+            )
         } else {
             GetModuleHandleW(std::ptr::null())
         };
@@ -481,22 +478,20 @@ pub fn show_control_window() {
             0,
             0,
             0,
-            FW_NORMAL as i32,
+            FW_NORMAL.cast_signed(),
             0,
             0,
             0,
-            DEFAULT_CHARSET as u32,
-            OUT_DEFAULT_PRECIS as u32,
+            u32::from(DEFAULT_CHARSET),
+            u32::from(OUT_DEFAULT_PRECIS),
             0,
             0,
-            DEFAULT_PITCH as u32,
+            u32::from(DEFAULT_PITCH),
             wide("Segoe UI").as_ptr(),
         );
-        globals.bg_brush.store(bg_brush as isize, Ordering::Release);
-        globals
-            .edit_brush
-            .store(edit_brush as isize, Ordering::Release);
-        globals.font.store(font as isize, Ordering::Release);
+        globals.bg_brush.store(bg_brush, Ordering::Release);
+        globals.edit_brush.store(edit_brush, Ordering::Release);
+        globals.font.store(font, Ordering::Release);
 
         let class_name = wide("VRCResolverObsLiveWindow");
         {
@@ -539,7 +534,7 @@ pub fn show_control_window() {
         let dark: i32 = 1;
         let _ = DwmSetWindowAttribute(
             hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            DWMWA_USE_IMMERSIVE_DARK_MODE.cast_unsigned(),
             (&raw const dark).cast::<c_void>(),
             u32::try_from(std::mem::size_of::<i32>()).unwrap_or(4),
         );
@@ -552,7 +547,7 @@ pub fn show_control_window() {
         let encoders = obs_ffi::list_h264_encoders();
         *globals.encoders.lock() = encoders.clone();
         populate_controls(hwnd, hinst, font, &cfg, &encoders);
-        globals.hwnd.store(hwnd as isize, Ordering::Release);
+        globals.hwnd.store(hwnd, Ordering::Release);
         SetTimer(hwnd, TIMER_REFRESH_ID, 400, None);
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
@@ -563,32 +558,36 @@ pub fn show_control_window() {
 
 pub fn destroy_control_window() {
     let globals = ui_globals();
-    let raw = globals.hwnd.swap(0, Ordering::AcqRel);
-    if raw != 0 {
+    let raw = globals.hwnd.swap(std::ptr::null_mut(), Ordering::AcqRel);
+    if !raw.is_null() {
         // SAFETY: Called during OBS shutdown on main UI thread.
         unsafe {
-            DestroyWindow(raw as HWND);
+            DestroyWindow(raw);
         }
     }
-    let font = globals.font.swap(0, Ordering::AcqRel);
-    if font != 0 {
+    let font = globals.font.swap(std::ptr::null_mut(), Ordering::AcqRel);
+    if !font.is_null() {
         // SAFETY: GDI font created in show_control_window is deleted once on shutdown.
         unsafe {
-            DeleteObject(font as *mut c_void);
+            DeleteObject(font);
         }
     }
-    let bg = globals.bg_brush.swap(0, Ordering::AcqRel);
-    if bg != 0 {
+    let bg = globals
+        .bg_brush
+        .swap(std::ptr::null_mut(), Ordering::AcqRel);
+    if !bg.is_null() {
         // SAFETY: GDI brush created in show_control_window is deleted once on shutdown.
         unsafe {
-            DeleteObject(bg as *mut c_void);
+            DeleteObject(bg);
         }
     }
-    let edit = globals.edit_brush.swap(0, Ordering::AcqRel);
-    if edit != 0 {
+    let edit = globals
+        .edit_brush
+        .swap(std::ptr::null_mut(), Ordering::AcqRel);
+    if !edit.is_null() {
         // SAFETY: GDI brush created in show_control_window is deleted once on shutdown.
         unsafe {
-            DeleteObject(edit as *mut c_void);
+            DeleteObject(edit);
         }
     }
 }

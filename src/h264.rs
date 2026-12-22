@@ -1,4 +1,4 @@
-pub const AUD_NAL: [u8; 6] = [0, 0, 0, 1, 9, 0xf0];
+pub(crate) const AUD_NAL: [u8; 6] = [0, 0, 0, 1, 9, 0xf0];
 
 pub const BLACK_H264_IDR_160X90: [u8; 103] = [
     0x00, 0x00, 0x00, 0x01, 0x09, 0x10, 0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x1e, 0xd9, 0x02,
@@ -119,7 +119,7 @@ impl ParamSets {
     }
 }
 
-pub fn starts_with_aud(data: &[u8]) -> bool {
+pub(crate) fn starts_with_aud(data: &[u8]) -> bool {
     let mut idx = 0usize;
     while idx < data.len() && data[idx] == 0 {
         idx += 1;

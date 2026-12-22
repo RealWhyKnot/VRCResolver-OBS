@@ -46,31 +46,29 @@ impl LiveStatus {
     pub(crate) fn mark_started(
         &mut self,
         config: &PluginConfig,
-        public_url: &str,
-        direct_url: &str,
-        granted_kbps: u32,
-        clamped: bool,
+        stream: &crate::protocol::NegotiatedStream,
         copied: bool,
     ) {
         self.connecting = false;
         self.active = true;
         self.mode = config.mode;
-        self.hls_url = public_url.to_owned();
-        self.direct_url = direct_url.to_owned();
+        self.hls_url.clone_from(&stream.public_url);
+        self.direct_url.clone_from(&stream.direct_url);
         self.stream_url = self.preferred_url(config.low_latency_url).to_owned();
         self.requested_kbps = config.requested_kbps;
-        self.granted_kbps = granted_kbps;
+        self.granted_kbps = stream.granted_kbps;
         self.measured_kbps = 0;
         self.viewers = 0;
         self.peak_viewers = 0;
         self.segments_sent = 0;
         self.bytes_sent = 0;
         self.dropped_segments = 0;
-        self.clamped = clamped;
+        self.clamped = stream.clamped;
         self.last_error.clear();
-        self.note = if clamped {
+        self.note = if stream.clamped {
             format!(
-                "Live (limited to {granted_kbps} kbps){}",
+                "Live (limited to {} kbps){}",
+                stream.granted_kbps,
                 if copied { " - URL copied" } else { "" }
             )
         } else if copied {
