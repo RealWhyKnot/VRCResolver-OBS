@@ -84,6 +84,27 @@ jobs:
           $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
           $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $homeDir '.cargo' }
           $workspace = (Get-Location).Path
+          New-Item -ItemType Directory -Force -Path $cargoHome | Out-Null
+          $trimRoots = [System.Collections.Generic.List[string]]::new()
+          foreach ($dir in @($cargoHome, $homeDir, $workspace)) {
+            if ($dir -and -not $trimRoots.Contains($dir)) {
+              $trimRoots.Add($dir)
+            }
+          }
+          if ($IsWindows) {
+            $fso = New-Object -ComObject Scripting.FileSystemObject
+            foreach ($dir in @($cargoHome, $homeDir)) {
+              if ($dir -and (Test-Path -LiteralPath $dir)) {
+                $shortPath = $fso.GetFolder($dir).ShortPath
+                if ($shortPath -and -not $trimRoots.Contains($shortPath)) {
+                  $trimRoots.Add($shortPath)
+                }
+              }
+            }
+          }
+          $cFlags = ($trimRoots | ForEach-Object { "/d1trimfile:$($_.TrimEnd('\'))\" }) -join ' '
+          $env:CFLAGS = $cFlags
+          $env:AWS_LC_SYS_CFLAGS = $cFlags
           $env:RUSTFLAGS = @(
             "--remap-path-prefix=$workspace=vrcresolver-obs"
             "--remap-path-prefix=$cargoHome=cargo"
