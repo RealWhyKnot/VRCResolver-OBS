@@ -55,7 +55,7 @@ pub(crate) const ID_DEFAULTS: i32 = 141;
 pub(crate) const ID_CANCEL_PENDING: i32 = 142;
 pub(crate) const ID_MODE_BUTTONS: [i32; 3] = [ID_MODE_VIDEO, ID_MODE_LOOP, ID_MODE_AUDIO];
 
-pub(crate) const PATREON_URL: &str = "https://www.patreon.com/RealWhyKnot";
+pub(crate) const PATREON_URL: &str = "https://vrcresolver.com/supporters";
 pub(crate) const USAGE_DISCLAIMER: &str = "VRCResolver is for VRChat. Email contact@whyknot.dev before streaming elsewhere. When bandwidth runs low, heavy or unapproved streams may lose access first, only on affected services. Patreon helps cover costs. I’m more likely to grant exceptions to supporters who ask.";
 
 pub(crate) fn open_external_url(hwnd: HWND, url: &str) {
@@ -328,7 +328,7 @@ impl Controls {
         self.label(ID_LINK_HINT, "OBS copies this link when you go live.");
         self.label(ID_RULE, "");
         self.label(ID_POLICY_LABEL, "VRChat fair use");
-        self.button(ID_PATREON_BTN, "Support on Patreon ↗");
+        self.button(ID_PATREON_BTN, "Support ↗");
         self.create(
             ID_DISCLAIMER_TEXT,
             "EDIT",
